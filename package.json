@@ -1,0 +1,17 @@
+{
+  "name": "finchart",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@finchart/web",
+    "build": "npm run build --workspace=@finchart/web",
+    "test": "npm run test --workspace=@finchart/web",
+    "typecheck": "npm run typecheck --workspace=@finchart/web"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

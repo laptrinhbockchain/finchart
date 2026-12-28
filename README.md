@@ -4,7 +4,21 @@
 
 A personal web application for analyzing crypto and Vietnamese equities, with up to four time-synchronized charts, indicators, drawing tools, and saved configurations.
 
-This repository contains the design documents for the vibe coding workflow. The application source tree is a proposal. A runnable application has yet to be built.
+The initial React and TypeScript frontend lives in [`apps/web`](apps/web) and is served and built with Vite.
+
+## Development
+
+Use Node.js 24 and npm from the repository root.
+
+```sh
+npm install
+npm run dev
+npm run build
+npm test
+npm run typecheck
+```
+
+The development command starts the frontend locally. The build, unit test, and TypeScript check commands verify the web workspace.
 
 ## Reading order
 
