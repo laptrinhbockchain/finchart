@@ -1,2 +1,22 @@
 # FinChart
-Multi-Timeframe Financial Charts
+
+## Financial charting project plan
+
+A personal web application for analyzing crypto and Vietnamese equities, with up to four time-synchronized charts, indicators, drawing tools, and saved configurations.
+
+This repository contains the design documents for the vibe coding workflow. The application source tree is a proposal. A runnable application has yet to be built.
+
+## Reading order
+
+1. [Scope](docs/01-scope.md)
+2. [Architecture and Git structure](docs/02-architecture.md)
+3. [Modules and technologies](docs/03-modules.md)
+4. [Market data](docs/04-market-data.md)
+5. [Charts, synchronization, and drawings](docs/05-charts.md)
+6. [Storage and configurations](docs/06-storage.md)
+7. [Testing](docs/07-testing.md)
+8. [Implementation roadmap](docs/08-roadmap.md)
+9. [Vibe coding guide](docs/09-vibe-coding.md)
+10. [Decisions and risks](docs/10-decisions-and-risks.md)
+
+Read [AGENTS.md](AGENTS.md) before each working session. The [master plan](docs/00-master-plan.md) provides the full overview.
