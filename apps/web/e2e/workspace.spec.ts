@@ -1,0 +1,138 @@
+import { expect, test } from '@playwright/test'
+import { createFixture, FIXTURE_END, FIXTURE_GAP_INDEX } from '../src/charts/fixtures'
+import { findCandleAtTimestamp } from '../src/charts/candleMapping'
+import { getBucketEnd } from '../src/charts/timeframes'
+
+test('renders four same-symbol charts with independent timeframes', async ({ page }) => {
+  await page.goto('/')
+
+  const panels = page.getByTestId('chart-panel')
+  await expect(panels).toHaveCount(4)
+
+  for (const panel of await panels.all()) {
+    await expect(panel.getByText('BTC/USDT', { exact: true })).toBeVisible()
+    await expect(panel.locator('.chart-plot canvas').first()).toBeVisible()
+  }
+
+  const firstTimeframe = page.getByLabel('Chart 1 timeframe')
+  const secondTimeframe = page.getByLabel('Chart 2 timeframe')
+  await firstTimeframe.selectOption('3D')
+
+  await expect(firstTimeframe).toHaveValue('3D')
+  await expect(secondTimeframe).toHaveValue('1h')
+  await expect(panels.nth(0).getByRole('img', { name: 'BTC/USDT 3D candlestick chart' })).toBeVisible()
+})
+
+test('keeps chart count between one and four', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('chart-panel')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Add chart' })).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Remove chart 4' }).click()
+  await expect(page.getByTestId('chart-panel')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Add chart' }).click()
+  await expect(page.getByTestId('chart-panel')).toHaveCount(4)
+})
+
+test('synchronizes panning from each chart', async ({ page }) => {
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+
+  for (let index = 0; index < 4; index += 1) {
+    const panel = panels.nth(index)
+    const plot = panel.locator('.chart-plot')
+    await plot.scrollIntoViewIfNeeded()
+    const box = await plot.boundingBox()
+    expect(box).not.toBeNull()
+    const beforePan = await panel.getAttribute('data-visible-range')
+
+    await page.mouse.move(box!.x + box!.width * 0.55, box!.y + box!.height * 0.5)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + box!.width * 0.60, box!.y + box!.height * 0.5, { steps: 4 })
+    await page.mouse.up()
+    await expect.poll(() => panel.getAttribute('data-visible-range')).not.toBe(beforePan)
+    await page.waitForTimeout(200)
+    await expect.poll(async () => {
+      const ranges = await panels.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-visible-range')?.split(':').map(Number)))
+      if (ranges.some((range) => !range || range.length !== 2)) return false
+      const starts = ranges.map((range) => range![0]!)
+      const ends = ranges.map((range) => range![1]!)
+      return Math.max(...starts) - Math.min(...starts) < 24 * 60 * 60 && Math.max(...ends) - Math.min(...ends) < 60
+    }).toBe(true)
+  }
+})
+
+test('synchronizes zooming with the other charts', async ({ page }) => {
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+  const panel = panels.nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  const beforeZoom = await panel.getAttribute('data-visible-range')
+
+  await page.mouse.move(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5)
+  await page.mouse.wheel(0, -80)
+  await expect.poll(() => panel.getAttribute('data-visible-range')).not.toBe(beforeZoom)
+  await expect.poll(async () => {
+    const ranges = await panels.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-visible-range')))
+    return new Set(ranges).size
+  }).toBe(1)
+})
+
+test('maps a synchronized crosshair into each timeframe candle', async ({ page }) => {
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+  const sourcePlot = panels.nth(0).locator('.chart-plot')
+  const box = await sourcePlot.boundingBox()
+  expect(box).not.toBeNull()
+
+  await page.mouse.move(box!.x + box!.width * 0.55, box!.y + box!.height * 0.5)
+  await expect.poll(() => panels.nth(0).getAttribute('data-synced-crosshair-time')).not.toBe('')
+
+  const sourceTime = Number(await panels.nth(0).getAttribute('data-synced-crosshair-time'))
+  for (const [index, timeframe] of ['1h', '4h', '1D'].entries()) {
+    const expected = findCandleAtTimestamp(createFixture(timeframe), timeframe, sourceTime)
+    const target = panels.nth(index + 1)
+    if (expected) {
+      await expect(target).toHaveAttribute('data-synced-crosshair-time', String(expected.time))
+    } else {
+      await expect(target).toHaveAttribute('data-synced-crosshair-time', '')
+    }
+  }
+})
+
+test('clears the target crosshair when the source timestamp is in a candle gap', async ({ page }) => {
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+  const sourcePlot = panels.nth(1).locator('.chart-plot')
+  const box = await sourcePlot.boundingBox()
+  expect(box).not.toBeNull()
+
+  const fifteenMinuteCandles = createFixture('15m')
+  const missingTimestamp = getBucketEnd('15m', fifteenMinuteCandles[FIXTURE_GAP_INDEX - 1]!.time)
+  const x = box!.x + (box!.width - 64) * (4 / 24)
+  await page.mouse.move(x, box!.y + box!.height * 0.5)
+
+  await expect.poll(() => panels.nth(1).getAttribute('data-synced-crosshair-time')).toBe(String(missingTimestamp))
+  await expect(panels.nth(0)).toHaveAttribute('data-synced-crosshair-time', '')
+  expect(missingTimestamp).toBe(FIXTURE_END - 20 * 60 * 60)
+})
+
+test('shows when panning reaches the available sample history', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await page.mouse.move(box!.x + box!.width * 0.1, box!.y + box!.height * 0.5)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + box!.width * 0.8, box!.y + box!.height * 0.5, { steps: 5 })
+    await page.mouse.up()
+  }
+
+  await expect(panel).toHaveAttribute('data-history-limited', 'true')
+  await expect(panel.getByText('Showing available sample history')).toBeVisible()
+})

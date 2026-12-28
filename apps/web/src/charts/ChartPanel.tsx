@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  CandlestickSeries,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type Time,
+  type UTCTimestamp,
+} from 'lightweight-charts'
+import { findCandleAtTimestamp } from './candleMapping'
+import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures'
+import { mapVisibleRangeToHistory } from './rangeMapping'
+import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
+import { TIMEFRAMES, type Timeframe } from './timeframes'
+
+type ChartPanelProps = {
+  id: string
+  index: number
+  timeframe: Timeframe
+  coordinator: SyncCoordinator
+  onTimeframeChange: (timeframe: Timeframe) => void
+  onRemove: () => void
+  canRemove: boolean
+}
+
+function toTimestamp(time: Time): number {
+  if (typeof time === 'number') return time
+  if (typeof time === 'string') return Date.parse(`${time}T00:00:00Z`) / 1000
+  return Date.UTC(time.year, time.month - 1, time.day) / 1000
+}
+
+function toChartRange(range: TimeRange) {
+  return { from: range.from as UTCTimestamp, to: range.to as UTCTimestamp }
+}
+
+export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChange, onRemove, canRemove }: ChartPanelProps) {
+  const plotRef = useRef<HTMLDivElement>(null)
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const timeframeRef = useRef(timeframe)
+  const visibleRangeRef = useRef<TimeRange | null>(INITIAL_VISIBLE_RANGE)
+  const synchronizedRangeRef = useRef<TimeRange | null>(null)
+  const [visibleRange, setVisibleRange] = useState<TimeRange | null>(INITIAL_VISIBLE_RANGE)
+  const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
+  const [historyLimited, setHistoryLimited] = useState(false)
+  timeframeRef.current = timeframe
+
+  useEffect(() => {
+    if (!plotRef.current) return
+
+    const chart = createChart(plotRef.current, {
+      autoSize: true,
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
+      layout: {
+        background: { color: '#10182a' },
+        textColor: '#aab6cf',
+        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+      },
+      grid: {
+        vertLines: { color: '#1c2940' },
+        horzLines: { color: '#1c2940' },
+      },
+      rightPriceScale: { borderColor: '#27354c' },
+      timeScale: { borderColor: '#27354c', timeVisible: true },
+      crosshair: { vertLine: { color: '#8199c4' }, horzLine: { color: '#8199c4' } },
+    })
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: '#43c9a5',
+      downColor: '#f07885',
+      borderUpColor: '#43c9a5',
+      borderDownColor: '#f07885',
+      wickUpColor: '#43c9a5',
+      wickDownColor: '#f07885',
+    })
+
+    chartRef.current = chart
+    seriesRef.current = series
+    series.setData(SAMPLE_CANDLES[timeframeRef.current].map((candle) => ({ ...candle, time: candle.time as UTCTimestamp })))
+    chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE))
+
+    const onVisibleRange = (range: { from: Time; to: Time } | null) => {
+      if (!range) return
+      const absoluteRange = { from: toTimestamp(range.from), to: toTimestamp(range.to) }
+      const synchronizedRange = synchronizedRangeRef.current
+      if (synchronizedRange) {
+        synchronizedRangeRef.current = null
+        if (Math.abs(absoluteRange.from - synchronizedRange.from) < 1 && Math.abs(absoluteRange.to - synchronizedRange.to) < 1) return
+      }
+      visibleRangeRef.current = absoluteRange
+      setVisibleRange(absoluteRange)
+      const mapping = mapVisibleRangeToHistory(SAMPLE_CANDLES[timeframeRef.current], timeframeRef.current, absoluteRange)
+      setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
+      if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishRange(id, absoluteRange)
+    }
+
+    const onCrosshairMove = (parameter: { time?: Time }) => {
+      const timestamp = parameter.time === undefined ? null : toTimestamp(parameter.time)
+      setCrosshairTime(timestamp)
+      if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishCrosshair(id, timestamp)
+    }
+
+    chart.timeScale().subscribeVisibleTimeRangeChange(onVisibleRange)
+    chart.subscribeCrosshairMove(onCrosshairMove)
+
+    const unsubscribe = coordinator.subscribe(id, (event) => {
+      const currentTimeframe = timeframeRef.current
+      const candles = SAMPLE_CANDLES[currentTimeframe]
+
+      if (event.type === 'range') {
+        const mapping = mapVisibleRangeToHistory(candles, currentTimeframe, event.range)
+        setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
+        if (!mapping.range) return
+        visibleRangeRef.current = mapping.range
+        setVisibleRange(mapping.range)
+        synchronizedRangeRef.current = mapping.range
+        chart.timeScale().setVisibleRange(toChartRange(mapping.range))
+        return
+      }
+
+      if (event.timestamp === null) {
+        chart.clearCrosshairPosition()
+        setCrosshairTime(null)
+        return
+      }
+
+      const candle = findCandleAtTimestamp(candles, currentTimeframe, event.timestamp)
+      if (!candle) {
+        chart.clearCrosshairPosition()
+        setCrosshairTime(null)
+        return
+      }
+
+      chart.setCrosshairPosition(candle.close, candle.time as UTCTimestamp, series)
+      setCrosshairTime(candle.time)
+    })
+
+    return () => {
+      unsubscribe()
+      chart.timeScale().unsubscribeVisibleTimeRangeChange(onVisibleRange)
+      chart.unsubscribeCrosshairMove(onCrosshairMove)
+      chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
+    }
+  }, [coordinator, id])
+
+  useEffect(() => {
+    const candles = SAMPLE_CANDLES[timeframe]
+    seriesRef.current?.setData(candles.map((candle) => ({ ...candle, time: candle.time as UTCTimestamp })))
+    const requested = visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE
+    const mapping = mapVisibleRangeToHistory(candles, timeframe, requested)
+    setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
+    if (mapping.range) {
+      visibleRangeRef.current = mapping.range
+      setVisibleRange(mapping.range)
+      chartRef.current?.timeScale().setVisibleRange(toChartRange(mapping.range))
+    }
+  }, [timeframe])
+
+  return (
+    <section
+      className="chart-panel"
+      data-testid="chart-panel"
+      data-chart-id={id}
+      data-timeframe={timeframe}
+      data-visible-range={visibleRange ? `${visibleRange.from}:${visibleRange.to}` : ''}
+      data-synced-crosshair-time={crosshairTime ?? ''}
+      data-history-limited={historyLimited}
+    >
+      <header className="chart-panel__header">
+        <div className="chart-panel__identity">
+          <span className="chart-panel__name">Chart {index}</span>
+          <span className="chart-panel__symbol">{SAMPLE_SYMBOL}</span>
+        </div>
+        <label className="chart-panel__timeframe">
+          <span>Timeframe</span>
+          <select
+            aria-label={`Chart ${index} timeframe`}
+            value={timeframe}
+            onChange={(event) => onTimeframeChange(event.target.value as Timeframe)}
+          >
+            {TIMEFRAMES.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label={`Remove chart ${index}`}
+          disabled={!canRemove}
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      </header>
+      <div
+        className="chart-plot"
+        ref={plotRef}
+        role="img"
+        aria-label={`${SAMPLE_SYMBOL} ${timeframe} candlestick chart`}
+      />
+      {historyLimited && <p className="history-limit">Showing available sample history</p>}
+    </section>
+  )
+}

@@ -15,10 +15,11 @@ npm install
 npm run dev
 npm run build
 npm test
+npm run test:e2e
 npm run typecheck
 ```
 
-The development command starts the frontend locally. The build, unit test, and TypeScript check commands verify the web workspace.
+The development command starts the frontend locally. Install the Chromium browser used by Playwright with `npx playwright install chromium`. The build, unit test, browser test, and TypeScript check commands verify the web workspace.
 
 ## Reading order
 

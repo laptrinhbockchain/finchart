@@ -9,6 +9,7 @@
     "dev": "npm run dev --workspace=@finchart/web",
     "build": "npm run build --workspace=@finchart/web",
     "test": "npm run test --workspace=@finchart/web",
+    "test:e2e": "npm run test:e2e --workspace=@finchart/web",
     "typecheck": "npm run typecheck --workspace=@finchart/web"
   },
   "engines": {

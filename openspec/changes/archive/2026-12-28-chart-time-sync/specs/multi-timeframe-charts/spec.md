@@ -1,0 +1,63 @@
+# Spec Delta
+
+## Purpose
+
+Provides a same-symbol chart workspace for comparing deterministic candlestick data across independent timeframes with synchronized time navigation.
+
+## ADDED Requirements
+
+### Requirement: Same-symbol multi-chart workspace
+The workspace MUST render one to four candlestick charts at the same time, and every chart MUST display the workspace's single symbol.
+
+#### Scenario: Open the four-chart workspace
+- **WHEN** the user opens the chart workspace
+- **THEN** four candlestick charts for the same displayed symbol render simultaneously
+
+#### Scenario: Keep the workspace within its chart limit
+- **WHEN** the workspace adds or removes charts
+- **THEN** it never displays more than four charts
+
+### Requirement: Independent chart timeframes
+Each chart MUST let the user select 15m, 1h, 4h, 1D, 3D, 1W, or 1M independently of the other charts.
+
+#### Scenario: Change one chart timeframe
+- **WHEN** the user changes the timeframe on one chart
+- **THEN** that chart displays the selected timeframe while the other charts retain their selected timeframes
+
+### Requirement: Deterministic sample candles
+The workspace MUST render OHLCV candles from deterministic sample data for its shared symbol and supported timeframes without requiring a live market provider.
+
+#### Scenario: Render sample data consistently
+- **WHEN** the user opens or reloads the workspace
+- **THEN** the same sample candle values and timestamps are available for each supported timeframe
+- **AND** each candle uses its actual open time and OHLCV values
+
+### Requirement: Crosshair synchronization by timestamp
+Moving a chart crosshair MUST synchronize other charts by absolute timestamp so each target chart identifies the candle containing that time, without copying a logical index.
+
+#### Scenario: Map a timestamp to different timeframe candles
+- **WHEN** the user moves a crosshair to a timestamp inside candles on charts with different timeframes
+- **THEN** each chart identifies the candle whose time interval contains that timestamp
+
+#### Scenario: No candle contains the synchronized timestamp
+- **WHEN** a target chart has no candle containing the source timestamp
+- **THEN** that chart clears or omits its synchronized crosshair instead of assigning a nonexistent or unrelated candle
+
+### Requirement: Visible time range synchronization
+Panning or zooming any chart MUST synchronize the corresponding absolute visible time range across the other charts, mapped to each chart's available candle boundaries.
+
+#### Scenario: Pan or zoom any chart
+- **WHEN** the user pans or zooms one chart
+- **THEN** the other charts update to the corresponding absolute time range
+- **AND** updates settle after the input ends without repeated renders or a feedback loop
+
+### Requirement: Missing candles and insufficient history
+The workspace MUST show the current data boundary when a requested range exceeds available sample history and MUST NOT fabricate candles or map a crosshair to a missing candle.
+
+#### Scenario: Request time outside available history
+- **WHEN** the synchronized visible range extends beyond a chart's available sample candles
+- **THEN** the chart indicates the available history limit and renders only available candles
+
+#### Scenario: Encounter a gap in sample candles
+- **WHEN** a visible range or crosshair timestamp falls in a gap between available candles
+- **THEN** the chart leaves the gap empty and does not fabricate a candle or crosshair position
