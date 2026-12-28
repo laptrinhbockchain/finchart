@@ -18,13 +18,16 @@ npm run dev:api
 
 The API listens on `127.0.0.1:3001` by default. `HOST` and `PORT` override the bind host and port. `FINCHART_ALLOWED_ORIGINS` is a comma-separated list of browser origins; the default is `http://localhost:5173,http://127.0.0.1:5173`. The service rejects other browser origins before routing the request. Local requests without an `Origin` header are accepted.
 
-No live provider or credentials are configured in this change. Consequently instrument lookup is empty until a provider is registered by a future integration, and history/subscription requests for unregistered instruments return a structured `market_not_found` error. Deterministic providers exist only in integration tests.
+The API registers Binance Spot using public market-data endpoints; no API credentials or trading endpoints are used. If Binance's exchange-info request fails, the API still starts and `/api/status` reports the Binance source error. Instrument lookup remains empty until the catalog is reachable. Deterministic providers also exist in integration tests.
 
 ## HTTP API
 
 - `GET /api/markets` supports optional `venue`, `marketType`, and `query` filters. Each result includes a full market identity and provider capabilities.
+- `GET /api/status` reports each registered source's availability, degraded, or error state and a safe status message.
 - `GET /api/history?venue=binance&marketType=spot&symbol=BTCUSDT&timeframe=15m&limit=500` returns normalized candles in ascending timestamp order. Optional `from` and `to` bounds are Unix seconds.
 - Invalid request fields return a JSON object shaped like `{"error":{"code":"invalid_request","message":"Invalid market data request."}}`. Provider failures are sanitized; rate limits include `retryAfterMs` when the provider supplies it.
+
+Binance instrument discovery uses `/api/v3/exchangeInfo`; history uses `/api/v3/klines` on `https://data-api.binance.vision` by default. Binance allows at most 1000 klines per request, so bounded ranges are paginated by open time and deduplicated. HTTP 403 is surfaced as a provider error; 418 and 429 preserve `Retry-After` as milliseconds in the service error. The adapter does not retry those responses or route them to another venue.
 
 ## WebSocket API
 
@@ -35,6 +38,8 @@ Connect to `ws://127.0.0.1:3001/api/stream` from an allowed origin. Send a subsc
 ```
 
 The service replies with a `subscribed` acknowledgement and correlated `candle` or `error` messages. Send `{"type":"unsubscribe","subscriptionId":"chart-1"}` to release that subscription. Disconnecting also releases subscriptions. Clients using the same market and timeframe share one upstream provider stream.
+
+In the workspace, use **Data source** to switch explicitly between Sample data and Binance Spot, then choose a listed Binance instrument. Each active timeframe loads its own history and subscribes to its own updates. Loading, live connection, disconnection, and provider errors appear beside the source selector. A Binance history or stream failure stays on Binance with an empty or last loaded Binance view; sample candles return only after the user selects Sample data. The provider reconnects with bounded backoff and attempts a REST backfill, but availability still depends on Binance public endpoint access and rate limits.
 
 ## Build and verification
 

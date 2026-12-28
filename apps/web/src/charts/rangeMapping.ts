@@ -1,5 +1,5 @@
 import { getBucketEnd, type Timeframe } from './timeframes'
-import type { SampleCandle } from './fixtures'
+import type { Candle } from '@finchart/domain'
 import type { TimeRange } from './syncCoordinator'
 
 export type VisibleRangeMapping = {
@@ -11,7 +11,7 @@ export type VisibleRangeMapping = {
 }
 
 export function mapVisibleRangeToHistory(
-  candles: readonly SampleCandle[],
+  candles: readonly Candle[],
   timeframe: Timeframe,
   requested: TimeRange,
 ): VisibleRangeMapping {

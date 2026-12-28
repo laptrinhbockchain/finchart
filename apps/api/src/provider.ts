@@ -3,6 +3,7 @@ import type {
   HistoryRequest,
   MarketId,
   MarketInstrument,
+  MarketSourceStatus,
   Timeframe,
 } from '@finchart/domain'
 import { MarketDataError, marketKey } from '@finchart/domain'
@@ -21,6 +22,7 @@ export type MarketDataProvider = {
   onRateLimit?(market: MarketId, retryAfterMs?: number): void
   onReconnect?(market: MarketId, timeframe: Timeframe): Promise<void>
   backfill?(request: HistoryRequest, from: number, to: number, signal: AbortSignal): Promise<Candle[]>
+  getStatus?(): MarketSourceStatus
 }
 
 type RegisteredMarket = {
@@ -51,6 +53,14 @@ export class ProviderRegistry {
         (!filters.venue || id.venue === filters.venue)
         && (!filters.marketType || id.marketType === filters.marketType)
         && (!query || `${id.symbol} ${displayName}`.toLocaleLowerCase().includes(query)))
+  }
+
+  listSources(): MarketSourceStatus[] {
+    return this.providers.map((provider) => provider.getStatus?.() ?? {
+      venue: provider.id,
+      marketType: 'spot',
+      status: 'available',
+    })
   }
 
   resolve(market: MarketId, timeframe: Timeframe, capability: 'history' | 'streaming'): RegisteredMarket {

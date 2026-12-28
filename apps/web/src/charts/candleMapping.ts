@@ -1,12 +1,12 @@
 import { getBucketEnd, type MarketCalendar, type Timeframe } from './timeframes'
-import type { SampleCandle } from './fixtures'
+import type { Candle } from '@finchart/domain'
 
 export function findCandleAtTimestamp(
-  candles: readonly SampleCandle[],
+  candles: readonly Candle[],
   timeframe: Timeframe,
   timestamp: number,
   calendar: MarketCalendar = 'UTC',
-): SampleCandle | null {
+): Candle | null {
   let low = 0
   let high = candles.length - 1
   let candidate = -1

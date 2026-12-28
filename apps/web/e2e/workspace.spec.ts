@@ -136,3 +136,30 @@ test('shows when panning reaches the available sample history', async ({ page })
   await expect(panel).toHaveAttribute('data-history-limited', 'true')
   await expect(panel.getByText('Showing available sample history')).toBeVisible()
 })
+
+test('keeps Binance selected and does not restore sample candles after history fails', async ({ page }) => {
+  await page.route('**/api/status', (route) => route.fulfill({
+    json: [{ venue: 'binance', marketType: 'spot', status: 'available', message: 'Binance Spot available.' }],
+  }))
+  await page.route('**/api/markets?*', (route) => route.fulfill({
+    json: [{
+      id: { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' },
+      displayName: 'BTC/USDT',
+      capabilities: { timeframes: ['15m', '1h', '4h', '1D'], history: true, streaming: true },
+    }],
+  }))
+  await page.route('**/api/history?*', (route) => route.fulfill({
+    status: 429,
+    json: { error: { code: 'rate_limited', message: 'Binance Spot rate limited this request.' } },
+  }))
+  await page.goto('/')
+
+  await page.getByLabel('Data source').selectOption('binance')
+  await expect(page.getByRole('alert')).toHaveText('Binance Spot rate limited this request.')
+  await expect(page.getByLabel('Binance Spot instrument')).toHaveValue('binance:spot:BTCUSDT')
+  await expect(page.getByTestId('chart-panel')).toHaveCount(4)
+  for (const panel of await page.getByTestId('chart-panel').all()) {
+    await expect(panel.getByText('BTC/USDT', { exact: true })).toBeVisible()
+    await expect(panel).toHaveAttribute('data-candle-count', '0')
+  }
+})

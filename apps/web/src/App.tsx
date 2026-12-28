@@ -1,9 +1,13 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Candle, MarketInstrument, MarketSourceStatus, Timeframe } from '@finchart/domain'
 import { ChartPanel } from './charts/ChartPanel'
 import { SyncCoordinator } from './charts/syncCoordinator'
-import { TIMEFRAMES, type Timeframe } from './charts/timeframes'
+import { TIMEFRAMES } from './charts/timeframes'
 
 type ChartSlot = { id: string; timeframe: Timeframe }
+type Source = 'sample' | 'binance'
+type StreamCandle = { type: 'candle'; subscriptionId: string; timeframe: Timeframe; candle: Candle }
+type StreamError = { type: 'error'; error?: { message?: string } }
 
 const INITIAL_CHARTS: ChartSlot[] = [
   { id: 'chart-1', timeframe: '15m' },
@@ -12,10 +16,168 @@ const INITIAL_CHARTS: ChartSlot[] = [
   { id: 'chart-4', timeframe: '1D' },
 ]
 
+const API_BASE_URL = 'http://127.0.0.1:3001'
+
+function idForMarket(market: MarketInstrument): string {
+  return `${market.id.venue}:${market.id.marketType}:${market.id.symbol}`
+}
+
+function parseError(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const error = (value as { error?: { message?: unknown } }).error
+  return typeof error?.message === 'string' ? error.message : undefined
+}
+
 function App() {
   const [charts, setCharts] = useState(INITIAL_CHARTS)
   const [coordinator] = useState(() => new SyncCoordinator())
+  const [source, setSource] = useState<Source>('sample')
+  const [markets, setMarkets] = useState<MarketInstrument[]>([])
+  const [selectedMarketId, setSelectedMarketId] = useState('')
+  const [marketsLoaded, setMarketsLoaded] = useState(false)
+  const [binanceCandles, setBinanceCandles] = useState<Partial<Record<Timeframe, Candle[]>>>({})
+  const [sourceStatus, setSourceStatus] = useState<MarketSourceStatus>({
+    venue: 'sample',
+    marketType: 'spot',
+    status: 'available',
+    message: 'Deterministic sample data',
+  })
   const nextChartId = useRef(5)
+  const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
+  const activeTimeframeKey = activeTimeframes.join(',')
+  const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
+
+  useEffect(() => {
+    if (source === 'sample') {
+      setMarketsLoaded(false)
+      setMarkets([])
+      setSelectedMarketId('')
+      setBinanceCandles({})
+      setSourceStatus({ venue: 'sample', marketType: 'spot', status: 'available', message: 'Deterministic sample data' })
+      return
+    }
+
+    const controller = new AbortController()
+    setMarketsLoaded(false)
+    setMarkets([])
+    setSelectedMarketId('')
+    setBinanceCandles({})
+    setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'connecting', message: 'Loading Binance Spot instruments.' })
+
+    void (async () => {
+      try {
+        const [statusResponse, marketsResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/status`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/api/markets?venue=binance&marketType=spot`, { signal: controller.signal }),
+        ])
+        if (!statusResponse.ok || !marketsResponse.ok) throw new Error('Local market data service is unavailable.')
+        const sourceStatuses = await statusResponse.json() as MarketSourceStatus[]
+        const instruments = await marketsResponse.json() as MarketInstrument[]
+        if (controller.signal.aborted) return
+        const status = sourceStatuses.find((item) => item.venue === 'binance' && item.marketType === 'spot')
+          ?? { venue: 'binance', marketType: 'spot' as const, status: 'error' as const, message: 'Binance Spot status is unavailable.' }
+        setSourceStatus(status)
+        setMarkets(instruments)
+        if (status.status === 'error') return
+        const initialMarket = instruments.find((item) => item.id.symbol === 'BTCUSDT') ?? instruments[0]
+        if (initialMarket) setSelectedMarketId(idForMarket(initialMarket))
+        setMarketsLoaded(true)
+        if (instruments.length === 0) {
+          setSourceStatus({ ...status, status: 'error', message: status.message ?? 'No Binance Spot instruments are available.' })
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setSourceStatus({
+          venue: 'binance',
+          marketType: 'spot',
+          status: 'error',
+          message: error instanceof Error ? error.message : 'Local market data service is unavailable.',
+        })
+      }
+    })()
+
+    return () => controller.abort()
+  }, [source])
+
+  useEffect(() => {
+    if (source !== 'binance' || !marketsLoaded || !selectedMarket) return
+    const controller = new AbortController()
+    setBinanceCandles({})
+    setSourceStatus((current) => ({ ...current, status: 'connecting', message: `Loading ${selectedMarket.displayName} history.` }))
+
+    void (async () => {
+      const historyResults = await Promise.allSettled(activeTimeframes.map(async (timeframe) => {
+        const params = new URLSearchParams({
+          venue: selectedMarket.id.venue,
+          marketType: selectedMarket.id.marketType,
+          symbol: selectedMarket.id.symbol,
+          timeframe,
+          limit: '500',
+        })
+        const response = await fetch(`${API_BASE_URL}/api/history?${params}`, { signal: controller.signal })
+        const payload = await response.json() as unknown
+        if (!response.ok) throw new Error(parseError(payload) ?? 'Binance Spot history is unavailable.')
+        return [timeframe, payload as Candle[]] as const
+      }))
+      if (controller.signal.aborted) return
+      const candles: Partial<Record<Timeframe, Candle[]>> = {}
+      let historyError: string | undefined
+      for (const result of historyResults) {
+        if (result.status === 'fulfilled') candles[result.value[0]] = result.value[1]
+        else historyError ??= result.reason instanceof Error ? result.reason.message : 'Binance Spot history is unavailable.'
+      }
+      setBinanceCandles(candles)
+      if (historyError) {
+        setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'error', message: historyError })
+        return
+      }
+
+      const socket = new WebSocket(`${API_BASE_URL.replace(/^http/, 'ws')}/api/stream`)
+      let closedByCleanup = false
+      socket.onopen = () => {
+        for (const timeframe of activeTimeframes) {
+          socket.send(JSON.stringify({
+            type: 'subscribe',
+            subscriptionId: `workspace-${timeframe}`,
+            market: selectedMarket.id,
+            timeframe,
+          }))
+        }
+        setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'available', message: 'Binance Spot live updates connected.' })
+      }
+      socket.onmessage = (event) => {
+        let message: StreamCandle | StreamError
+        try {
+          message = JSON.parse(String(event.data)) as StreamCandle | StreamError
+        } catch {
+          setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'error', message: 'Binance stream returned malformed data.' })
+          return
+        }
+        if (message.type === 'error') {
+          setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'error', message: message.error?.message ?? 'Binance stream failed.' })
+          return
+        }
+        if (message.type !== 'candle' || !activeTimeframes.includes(message.timeframe)) return
+        setBinanceCandles((current) => {
+          const byTime = new Map((current[message.timeframe] ?? []).map((candle) => [candle.time, candle]))
+          byTime.set(message.candle.time, message.candle)
+          return { ...current, [message.timeframe]: [...byTime.values()].sort((left, right) => left.time - right.time) }
+        })
+      }
+      socket.onerror = () => {
+        if (!closedByCleanup) setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'degraded', message: 'Binance live stream is disconnected.' })
+      }
+      socket.onclose = () => {
+        if (!closedByCleanup) setSourceStatus({ venue: 'binance', marketType: 'spot', status: 'degraded', message: 'Binance live stream is disconnected.' })
+      }
+      controller.signal.addEventListener('abort', () => {
+        closedByCleanup = true
+        socket.close()
+      }, { once: true })
+    })()
+
+    return () => controller.abort()
+  }, [activeTimeframeKey, marketsLoaded, selectedMarket, source])
 
   function addChart() {
     setCharts((current) => {
@@ -43,12 +205,38 @@ function App() {
           </div>
         </div>
         <div className="workspace__actions">
-          <span className="data-badge"><span /> Deterministic sample data</span>
+          <label className="source-select">
+            <span>Data source</span>
+            <select aria-label="Data source" value={source} onChange={(event) => setSource(event.target.value as Source)}>
+              <option value="sample">Sample data</option>
+              <option value="binance">Binance Spot</option>
+            </select>
+          </label>
+          {source === 'binance' && (
+            <label className="source-select">
+              <span>Instrument</span>
+              <select
+                aria-label="Binance Spot instrument"
+                value={selectedMarketId}
+                disabled={markets.length === 0}
+                onChange={(event) => setSelectedMarketId(event.target.value)}
+              >
+                {markets.length === 0 && <option value="">No Binance instruments</option>}
+                {markets.map((market) => <option key={idForMarket(market)} value={idForMarket(market)}>{market.displayName} ({market.id.symbol})</option>)}
+              </select>
+            </label>
+          )}
+          <span className={`data-badge data-badge--${sourceStatus.status}`} role="status" aria-live="polite">
+            <span /> {sourceStatus.message}
+          </span>
           <button className="add-button" type="button" disabled={charts.length >= 4} onClick={addChart}>
             <span aria-hidden="true">+</span> Add chart
           </button>
         </div>
       </header>
+      {source === 'binance' && sourceStatus.status === 'error' && sourceStatus.message && (
+        <p className="source-error" role="alert">{sourceStatus.message}</p>
+      )}
 
       <div className={`chart-grid chart-grid--${charts.length}`}>
         {charts.map((chart, index) => (
@@ -58,6 +246,8 @@ function App() {
             index={index + 1}
             timeframe={chart.timeframe}
             coordinator={coordinator}
+            candles={source === 'binance' ? binanceCandles[chart.timeframe] ?? [] : undefined}
+            symbol={source === 'binance' ? selectedMarket?.displayName ?? 'Binance Spot' : undefined}
             onTimeframeChange={(timeframe) => updateTimeframe(chart.id, timeframe)}
             onRemove={() => setCharts((current) => current.filter((item) => item.id !== chart.id))}
             canRemove={charts.length > 1}

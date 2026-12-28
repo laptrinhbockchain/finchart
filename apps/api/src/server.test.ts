@@ -101,6 +101,21 @@ afterEach(async () => {
 })
 
 describe('market data HTTP API', () => {
+  it('exposes registered provider status without hiding discovery failures', async () => {
+    const registry = new ProviderRegistry()
+    registry.register(mockProvider({
+      listMarkets: () => [],
+      getStatus: () => ({ venue: 'binance', marketType: 'spot', status: 'error', message: 'Catalog unavailable.' }),
+    }))
+    const app = createServer({ registry })
+    runningApps.push(app)
+
+    const status = await app.inject('/api/status')
+    expect(status.statusCode).toBe(200)
+    expect(status.json()).toEqual([{ venue: 'binance', marketType: 'spot', status: 'error', message: 'Catalog unavailable.' }])
+    expect((await app.inject('/api/markets?venue=binance')).json()).toEqual([])
+  })
+
   it('returns provider markets with distinct venue identity and sorted history', async () => {
     const registry = new ProviderRegistry()
     registry.register(mockProvider({ getHistory: async () => [candle, { ...candle, time: candle.time - 60 }] }))

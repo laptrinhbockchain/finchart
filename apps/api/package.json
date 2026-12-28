@@ -11,15 +11,15 @@
     "test": "npm run build --workspace=@finchart/domain && vitest run"
   },
   "dependencies": {
-    "@finchart/domain": "*",
     "@fastify/websocket": "^11.2.0",
-    "fastify": "^5.6.2"
+    "@finchart/domain": "*",
+    "fastify": "^5.6.2",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.16",
-    "ws": "^8.18.3"
+    "vitest": "^4.0.16"
   }
 }

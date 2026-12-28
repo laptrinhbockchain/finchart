@@ -96,6 +96,28 @@ button, select { font: inherit; }
   background: #56c8a2;
 }
 
+.data-badge--connecting span { background: #e6b45a; }
+.data-badge--degraded span, .data-badge--error span { background: #f07885; }
+.data-badge--error { color: #f29aa3; }
+
+.source-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #8fa0bd;
+  font-size: 12px;
+}
+
+.source-select select { max-width: 210px; padding: 7px 9px; }
+.source-select select:disabled { opacity: 0.6; }
+
+.source-error {
+  width: min(100%, 1600px);
+  margin: -10px auto 14px;
+  color: #f29aa3;
+  font-size: 12px;
+}
+
 .add-button, .icon-button, select {
   border: 1px solid #2a3954;
   border-radius: 7px;

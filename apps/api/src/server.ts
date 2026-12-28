@@ -111,6 +111,8 @@ export function createServer({ registry, allowedOrigins }: ServerOptions): Fasti
     },
   }, async (request) => registry.listMarkets(request.query))
 
+  app.get('/api/status', async () => registry.listSources())
+
   app.get<{ Querystring: HistoryQuery }>('/api/history', {
     schema: {
       querystring: {

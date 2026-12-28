@@ -1,0 +1,32 @@
+{
+  "symbols": [
+    {
+      "symbol": "BTCUSDT",
+      "status": "TRADING",
+      "baseAsset": "BTC",
+      "quoteAsset": "USDT",
+      "isSpotTradingAllowed": true
+    },
+    {
+      "symbol": "ETHUSDT",
+      "status": "TRADING",
+      "baseAsset": "ETH",
+      "quoteAsset": "USDT",
+      "isSpotTradingAllowed": true
+    },
+    {
+      "symbol": "BTCUSDT_260925",
+      "status": "TRADING",
+      "baseAsset": "BTC",
+      "quoteAsset": "USDT",
+      "isSpotTradingAllowed": false
+    },
+    {
+      "symbol": "OLDUSDT",
+      "status": "BREAK",
+      "baseAsset": "OLD",
+      "quoteAsset": "USDT",
+      "isSpotTradingAllowed": true
+    }
+  ]
+}
