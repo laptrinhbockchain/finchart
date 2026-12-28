@@ -3,14 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "workspaces": [
+    "packages/domain",
+    "apps/api",
     "apps/web"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=@finchart/web",
-    "build": "npm run build --workspace=@finchart/web",
-    "test": "npm run test --workspace=@finchart/web",
+    "dev": "npm run build --workspace=@finchart/domain && npm run dev --workspace=@finchart/web",
+    "dev:api": "npm run dev --workspace=@finchart/api",
+    "build": "npm run build --workspace=@finchart/api && npm run build --workspace=@finchart/web",
+    "test": "npm run test --workspace=@finchart/api && npm run test --workspace=@finchart/web",
     "test:e2e": "npm run test:e2e --workspace=@finchart/web",
-    "typecheck": "npm run typecheck --workspace=@finchart/web"
+    "typecheck": "npm run typecheck --workspace=@finchart/domain && npm run typecheck --workspace=@finchart/api && npm run typecheck --workspace=@finchart/web"
   },
   "engines": {
     "node": ">=24"

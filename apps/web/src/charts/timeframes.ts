@@ -1,6 +1,6 @@
-export const TIMEFRAMES = ['15m', '1h', '4h', '1D', '3D', '1W', '1M'] as const
-
-export type Timeframe = (typeof TIMEFRAMES)[number]
+export { TIMEFRAMES } from '@finchart/domain'
+export type { Timeframe } from '@finchart/domain'
+import type { Timeframe } from '@finchart/domain'
 export type MarketCalendar = 'UTC' | 'Asia/Ho_Chi_Minh'
 
 const DAY_SECONDS = 24 * 60 * 60
