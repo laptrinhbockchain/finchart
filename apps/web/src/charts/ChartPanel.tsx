@@ -76,7 +76,13 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
     chartRef.current = chart
     seriesRef.current = series
-    series.setData(SAMPLE_CANDLES[timeframeRef.current].map((candle) => ({ ...candle, time: candle.time as UTCTimestamp })))
+    series.setData(SAMPLE_CANDLES[timeframeRef.current].map((candle) => ({
+      time: candle.time as UTCTimestamp,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    })))
     chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE))
 
     const onVisibleRange = (range: { from: Time; to: Time } | null) => {
@@ -147,7 +153,13 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
   useEffect(() => {
     const candles = SAMPLE_CANDLES[timeframe]
-    seriesRef.current?.setData(candles.map((candle) => ({ ...candle, time: candle.time as UTCTimestamp })))
+    seriesRef.current?.setData(candles.map((candle) => ({
+      time: candle.time as UTCTimestamp,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    })))
     const requested = visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE
     const mapping = mapVisibleRangeToHistory(candles, timeframe, requested)
     setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)

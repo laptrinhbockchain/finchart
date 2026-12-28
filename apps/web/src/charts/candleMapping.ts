@@ -1,10 +1,11 @@
-import { getBucketEnd, type Timeframe } from './timeframes'
+import { getBucketEnd, type MarketCalendar, type Timeframe } from './timeframes'
 import type { SampleCandle } from './fixtures'
 
 export function findCandleAtTimestamp(
   candles: readonly SampleCandle[],
   timeframe: Timeframe,
   timestamp: number,
+  calendar: MarketCalendar = 'UTC',
 ): SampleCandle | null {
   let low = 0
   let high = candles.length - 1
@@ -23,5 +24,5 @@ export function findCandleAtTimestamp(
   if (candidate < 0) return null
 
   const candle = candles[candidate]!
-  return timestamp < getBucketEnd(timeframe, candle.time) ? candle : null
+  return timestamp < getBucketEnd(timeframe, candle.time, calendar) ? candle : null
 }

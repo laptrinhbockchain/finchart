@@ -18,7 +18,7 @@ Use available end-of-day data only. Show the last update date and status when ne
 
 Use native crypto timeframes when candle boundaries match. Aggregate from a smaller timeframe when needed. For equities, aggregate 3D, 1W, and 1M from 1D candles using the Vietnamese calendar and skipping non-trading days.
 
-The proposal uses fixed three-calendar-day windows for 3D, Monday-start weeks for 1W, and calendar months for 1M. Crypto uses UTC and equities use Asia/Ho_Chi_Minh. Check provider conventions before finalizing anchors.
+Use fixed three-calendar-day windows for 3D, Monday-start weeks for 1W, and calendar months for 1M. The shared 3D calendar-date anchor is 2025-01-01: interpret it as 2025-01-01 00:00 UTC for crypto (Unix timestamp 1735689600), and as 2025-01-01 00:00 Asia/Ho_Chi_Minh for Vietnamese equities (Unix timestamp 1735664400). Weekly and monthly boundaries use the same market calendar as the candle timestamps. Provider adapters must normalize daily candle open times to that calendar before aggregation.
 
 When aggregating, open is the first open, high is the maximum high, low is the minimum low, close is the last close, and volume is the sum in consistent units. Do not create candles for holidays. Verify how providers handle splits and dividends.
 

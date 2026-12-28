@@ -1,13 +1,7 @@
 import { addBucket, getBucketEnd, getBucketStart, type Timeframe, TIMEFRAMES, THREE_DAY_ANCHOR } from './timeframes'
+import type { Candle } from './candleTypes'
 
-export type SampleCandle = {
-  time: number
-  open: number
-  high: number
-  low: number
-  close: number
-  volume: number
-}
+export type SampleCandle = Candle
 
 export const SAMPLE_SYMBOL = 'BTC/USDT'
 export const FIXTURE_END = Date.UTC(2026, 11, 28) / 1000
@@ -40,6 +34,7 @@ export function createFixture(timeframe: Timeframe): SampleCandle[] {
       low: Math.round((Math.min(open, close) - wick) * 100) / 100,
       close,
       volume,
+      isClosed: true,
     }
   }).filter((_, index) => index !== FIXTURE_GAP_INDEX)
 }
