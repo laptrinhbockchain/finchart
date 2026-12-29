@@ -5,7 +5,7 @@ import { SyncCoordinator } from './charts/syncCoordinator'
 import { TIMEFRAMES } from './charts/timeframes'
 
 type ChartSlot = { id: string; timeframe: Timeframe }
-type Source = 'sample' | 'binance' | 'okx' | 'bybit'
+type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
 type StreamCandle = { type: 'candle'; subscriptionId: string; timeframe: Timeframe; candle: Candle }
 type StreamError = { type: 'error'; error?: { message?: string } }
 
@@ -17,6 +17,7 @@ const INITIAL_CHARTS: ChartSlot[] = [
 ]
 
 const API_BASE_URL = 'http://127.0.0.1:3001'
+const EQUITY_TIMEFRAMES: Timeframe[] = ['1D', '3D', '1W', '1M']
 
 function idForMarket(market: MarketInstrument): string {
   return `${market.id.venue}:${market.id.marketType}:${market.id.symbol}`
@@ -46,8 +47,9 @@ function App() {
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
-  const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : 'binance'
-  const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : 'Binance Spot'
+  const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : source === 'ssi-equity' ? 'ssi' : 'binance'
+  const selectedMarketType = source === 'ssi-equity' ? 'equity' : 'spot'
+  const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : source === 'ssi-equity' ? 'Vietnam Equities (SSI)' : 'Binance Spot'
 
   useEffect(() => {
     if (source === 'sample') {
@@ -64,23 +66,23 @@ function App() {
     setMarkets([])
     setSelectedMarketId('')
     setLiveCandles({})
-    setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'connecting', message: `Loading ${selectedSourceLabel} instruments.` })
+    setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'connecting', message: `Loading ${selectedSourceLabel} instruments.` })
 
     void (async () => {
       try {
         const [statusResponse, marketsResponse] = await Promise.all([
           fetch(`${API_BASE_URL}/api/status`, { signal: controller.signal }),
-          fetch(`${API_BASE_URL}/api/markets?venue=${selectedVenue}&marketType=spot`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/api/markets?venue=${selectedVenue}&marketType=${selectedMarketType}`, { signal: controller.signal }),
         ])
         if (!statusResponse.ok || !marketsResponse.ok) throw new Error('Local market data service is unavailable.')
         const sourceStatuses = await statusResponse.json() as MarketSourceStatus[]
         const instruments = await marketsResponse.json() as MarketInstrument[]
         if (controller.signal.aborted) return
-        const status = sourceStatuses.find((item) => item.venue === selectedVenue && item.marketType === 'spot')
-          ?? { venue: selectedVenue, marketType: 'spot' as const, status: 'error' as const, message: `${selectedSourceLabel} status is unavailable.` }
+        const status = sourceStatuses.find((item) => item.venue === selectedVenue && item.marketType === selectedMarketType)
+          ?? { venue: selectedVenue, marketType: selectedMarketType, status: 'error' as const, message: `${selectedSourceLabel} status is unavailable.` }
         setSourceStatus(status)
         setMarkets(instruments)
-        if (status.status === 'error') return
+        if (status.status === 'error' || status.status === 'blocked') return
         const initialMarket = instruments.find((item) => item.id.symbol === (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT')) ?? instruments[0]
         if (initialMarket) setSelectedMarketId(idForMarket(initialMarket))
         setMarketsLoaded(true)
@@ -91,7 +93,7 @@ function App() {
         if (controller.signal.aborted) return
         setSourceStatus({
           venue: selectedVenue,
-          marketType: 'spot',
+          marketType: selectedMarketType,
           status: 'error',
           message: error instanceof Error ? error.message : `Local ${selectedSourceLabel} market data service is unavailable.`,
         })
@@ -99,7 +101,7 @@ function App() {
     })()
 
     return () => controller.abort()
-  }, [selectedSourceLabel, selectedVenue, source])
+  }, [selectedMarketType, selectedSourceLabel, selectedVenue, source])
 
   useEffect(() => {
     if (source === 'sample' || !marketsLoaded || !selectedMarket) return
@@ -130,7 +132,29 @@ function App() {
       }
       setLiveCandles(candles)
       if (historyError) {
-        setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'error', message: historyError })
+        setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'error', message: historyError })
+        return
+      }
+
+      if (selectedMarketType === 'equity') {
+        const latestTime = Math.max(...Object.values(candles).flatMap((series) => (series ?? []).map((candle) => candle.time)))
+        let currentStatus = sourceStatus
+        try {
+          const response = await fetch(`${API_BASE_URL}/api/status`, { signal: controller.signal })
+          if (response.ok) {
+            const statuses = await response.json() as MarketSourceStatus[]
+            currentStatus = statuses.find((item) => item.venue === selectedVenue && item.marketType === 'equity') ?? currentStatus
+          }
+        } catch {
+          if (controller.signal.aborted) return
+        }
+        const updatedAt = currentStatus.updatedAt ?? (Number.isFinite(latestTime) ? latestTime : undefined)
+        setSourceStatus({
+          ...currentStatus,
+          status: currentStatus.status === 'connecting' ? 'available' : currentStatus.status,
+          updatedAt,
+          message: `${currentStatus.message ?? 'SSI daily data'}${updatedAt ? ` Updated through ${new Date((updatedAt + 7 * 3600) * 1000).toISOString().slice(0, 10)} ICT.` : ''}`,
+        })
         return
       }
 
@@ -145,18 +169,18 @@ function App() {
             timeframe,
           }))
         }
-        setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'available', message: `${selectedSourceLabel} live updates connected.` })
+        setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'available', message: `${selectedSourceLabel} live updates connected.` })
       }
       socket.onmessage = (event) => {
         let message: StreamCandle | StreamError
         try {
           message = JSON.parse(String(event.data)) as StreamCandle | StreamError
         } catch {
-          setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'error', message: `${selectedSourceLabel} stream returned malformed data.` })
+          setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'error', message: `${selectedSourceLabel} stream returned malformed data.` })
           return
         }
         if (message.type === 'error') {
-          setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'error', message: message.error?.message ?? `${selectedSourceLabel} stream failed.` })
+          setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'error', message: message.error?.message ?? `${selectedSourceLabel} stream failed.` })
           return
         }
         if (message.type !== 'candle' || !activeTimeframes.includes(message.timeframe)) return
@@ -167,10 +191,10 @@ function App() {
         })
       }
       socket.onerror = () => {
-        if (!closedByCleanup) setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'degraded', message: `${selectedSourceLabel} live stream is disconnected.` })
+        if (!closedByCleanup) setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'degraded', message: `${selectedSourceLabel} live stream is disconnected.` })
       }
       socket.onclose = () => {
-        if (!closedByCleanup) setSourceStatus({ venue: selectedVenue, marketType: 'spot', status: 'degraded', message: `${selectedSourceLabel} live stream is disconnected.` })
+        if (!closedByCleanup) setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'degraded', message: `${selectedSourceLabel} live stream is disconnected.` })
       }
       controller.signal.addEventListener('abort', () => {
         closedByCleanup = true
@@ -179,13 +203,13 @@ function App() {
     })()
 
     return () => controller.abort()
-  }, [activeTimeframeKey, marketsLoaded, selectedMarket, selectedSourceLabel, selectedVenue, source])
+  }, [activeTimeframeKey, marketsLoaded, selectedMarket, selectedMarketType, selectedSourceLabel, selectedVenue, source])
 
   function addChart() {
     setCharts((current) => {
       if (current.length >= 4) return current
       const id = `chart-${nextChartId.current++}`
-      return [...current, { id, timeframe: TIMEFRAMES[current.length] ?? '15m' }]
+      return [...current, { id, timeframe: source === 'ssi-equity' ? '1D' : TIMEFRAMES[current.length] ?? '15m' }]
     })
   }
 
@@ -209,11 +233,16 @@ function App() {
         <div className="workspace__actions">
           <label className="source-select">
             <span>Data source</span>
-            <select aria-label="Data source" value={source} onChange={(event) => setSource(event.target.value as Source)}>
+            <select aria-label="Data source" value={source} onChange={(event) => {
+              const nextSource = event.target.value as Source
+              setSource(nextSource)
+              if (nextSource === 'ssi-equity') setCharts((current) => current.map((chart) => ({ ...chart, timeframe: '1D' })))
+            }}>
               <option value="sample">Sample data</option>
               <option value="binance">Binance Spot</option>
               <option value="okx">OKX Spot</option>
               <option value="bybit">Bybit Spot</option>
+              <option value="ssi-equity">Vietnam Equities (SSI EOD)</option>
             </select>
           </label>
           {source !== 'sample' && (
@@ -238,7 +267,7 @@ function App() {
           </button>
         </div>
       </header>
-      {source !== 'sample' && sourceStatus.status === 'error' && sourceStatus.message && (
+      {source !== 'sample' && (sourceStatus.status === 'error' || sourceStatus.status === 'blocked') && sourceStatus.message && (
         <p className="source-error" role="alert">{sourceStatus.message}</p>
       )}
 
@@ -249,6 +278,8 @@ function App() {
             id={chart.id}
             index={index + 1}
             timeframe={chart.timeframe}
+            availableTimeframes={source === 'ssi-equity' ? EQUITY_TIMEFRAMES : TIMEFRAMES}
+            calendar={source === 'ssi-equity' ? 'Asia/Ho_Chi_Minh' : 'UTC'}
             coordinator={coordinator}
             candles={source !== 'sample' ? liveCandles[chart.timeframe] ?? [] : undefined}
             symbol={source !== 'sample' ? selectedMarket?.displayName ?? selectedSourceLabel : undefined}
@@ -258,7 +289,7 @@ function App() {
           />
         ))}
       </div>
-      <footer className="workspace__footer">All times UTC <span aria-hidden="true">·</span> Sample prices are illustrative</footer>
+      <footer className="workspace__footer">Crypto chart times UTC <span aria-hidden="true">·</span> Vietnam equity chart times ICT <span aria-hidden="true">·</span> Sample prices are illustrative</footer>
     </main>
   )
 }

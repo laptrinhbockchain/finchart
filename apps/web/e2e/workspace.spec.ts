@@ -252,3 +252,28 @@ test('keeps Bybit identity selected and does not fall back after history fails',
     await expect(panel).toHaveAttribute('data-candle-count', '0')
   }
 })
+
+test('keeps unverified Vietnam equity updates blocked and offers daily timeframes only', async ({ page }) => {
+  let historyRequests = 0
+  const streamConnections: string[] = []
+  page.on('websocket', (socket) => streamConnections.push(socket.url()))
+  await page.route('**/api/status', (route) => route.fulfill({
+    json: [{
+      venue: 'ssi', marketType: 'equity', status: 'blocked',
+      message: 'SSI equity updates require verified credentials, entitlement, data rights, board coverage, and adjustment convention.',
+    }],
+  }))
+  await page.route('**/api/markets?*', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/history?*', (route) => {
+    historyRequests += 1
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/')
+  await page.getByLabel('Data source').selectOption('ssi-equity')
+  await expect(page.locator('.data-badge')).toContainText('data rights')
+  await expect(page.getByLabel('Vietnam Equities (SSI) instrument')).toBeDisabled()
+  await expect(page.getByLabel('Chart 1 timeframe').locator('option')).toHaveCount(4)
+  await expect(page.getByLabel('Chart 1 timeframe')).toHaveValue('1D')
+  expect(historyRequests).toBe(0)
+  expect(streamConnections.filter((url) => url.includes('/api/stream'))).toEqual([])
+})

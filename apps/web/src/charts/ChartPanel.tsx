@@ -8,6 +8,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts'
 import type { Candle } from '@finchart/domain'
+import type { MarketCalendar } from '@finchart/domain'
 import { findCandleAtTimestamp } from './candleMapping'
 import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures'
 import { mapVisibleRangeToHistory } from './rangeMapping'
@@ -24,6 +25,8 @@ type ChartPanelProps = {
   canRemove: boolean
   candles?: readonly Candle[]
   symbol?: string
+  availableTimeframes?: readonly Timeframe[]
+  calendar?: MarketCalendar
 }
 
 function toTimestamp(time: Time): number {
@@ -32,15 +35,24 @@ function toTimestamp(time: Time): number {
   return Date.UTC(time.year, time.month - 1, time.day) / 1000
 }
 
-function toChartRange(range: TimeRange) {
-  return { from: range.from as UTCTimestamp, to: range.to as UTCTimestamp }
+function toChartTime(timestamp: number, calendar: MarketCalendar): UTCTimestamp {
+  return (timestamp + (calendar === 'Asia/Ho_Chi_Minh' ? 7 * 3600 : 0)) as UTCTimestamp
 }
 
-export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol }: ChartPanelProps) {
+function toSourceTime(timestamp: number, calendar: MarketCalendar): number {
+  return timestamp - (calendar === 'Asia/Ho_Chi_Minh' ? 7 * 3600 : 0)
+}
+
+function toChartRange(range: TimeRange, calendar: MarketCalendar) {
+  return { from: toChartTime(range.from, calendar), to: toChartTime(range.to, calendar) }
+}
+
+export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC' }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const timeframeRef = useRef(timeframe)
+  const calendarRef = useRef(calendar)
   const candlesRef = useRef<readonly Candle[]>(candles ?? SAMPLE_CANDLES[timeframe])
   const visibleRangeRef = useRef<TimeRange | null>(INITIAL_VISIBLE_RANGE)
   const synchronizedRangeRef = useRef<TimeRange | null>(null)
@@ -48,6 +60,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
   const [historyLimited, setHistoryLimited] = useState(false)
   timeframeRef.current = timeframe
+  calendarRef.current = calendar
   candlesRef.current = candles ?? SAMPLE_CANDLES[timeframe]
 
   useEffect(() => {
@@ -82,17 +95,17 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     chartRef.current = chart
     seriesRef.current = series
     series.setData(candlesRef.current.map((candle) => ({
-      time: candle.time as UTCTimestamp,
+      time: toChartTime(candle.time, calendar),
       open: candle.open,
       high: candle.high,
       low: candle.low,
       close: candle.close,
     })))
-    chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE))
+    chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE, calendarRef.current))
 
     const onVisibleRange = (range: { from: Time; to: Time } | null) => {
       if (!range) return
-      const absoluteRange = { from: toTimestamp(range.from), to: toTimestamp(range.to) }
+      const absoluteRange = { from: toSourceTime(toTimestamp(range.from), calendarRef.current), to: toSourceTime(toTimestamp(range.to), calendarRef.current) }
       const synchronizedRange = synchronizedRangeRef.current
       if (synchronizedRange) {
         synchronizedRangeRef.current = null
@@ -106,7 +119,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     }
 
     const onCrosshairMove = (parameter: { time?: Time }) => {
-      const timestamp = parameter.time === undefined ? null : toTimestamp(parameter.time)
+      const timestamp = parameter.time === undefined ? null : toSourceTime(toTimestamp(parameter.time), calendarRef.current)
       setCrosshairTime(timestamp)
       if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishCrosshair(id, timestamp)
     }
@@ -125,7 +138,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
         visibleRangeRef.current = mapping.range
         setVisibleRange(mapping.range)
         synchronizedRangeRef.current = mapping.range
-        chart.timeScale().setVisibleRange(toChartRange(mapping.range))
+        chart.timeScale().setVisibleRange(toChartRange(mapping.range, calendarRef.current))
         return
       }
 
@@ -142,7 +155,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
         return
       }
 
-      chart.setCrosshairPosition(candle.close, candle.time as UTCTimestamp, series)
+      chart.setCrosshairPosition(candle.close, toChartTime(candle.time, calendarRef.current), series)
       setCrosshairTime(candle.time)
     })
 
@@ -160,7 +173,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
     candlesRef.current = currentCandles
     seriesRef.current?.setData(currentCandles.map((candle) => ({
-      time: candle.time as UTCTimestamp,
+      time: toChartTime(candle.time, calendarRef.current),
       open: candle.open,
       high: candle.high,
       low: candle.low,
@@ -172,9 +185,9 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     if (mapping.range) {
       visibleRangeRef.current = mapping.range
       setVisibleRange(mapping.range)
-      chartRef.current?.timeScale().setVisibleRange(toChartRange(mapping.range))
+      chartRef.current?.timeScale().setVisibleRange(toChartRange(mapping.range, calendar))
     }
-  }, [candles, timeframe])
+  }, [candles, calendar, timeframe])
 
   const displaySymbol = symbol ?? SAMPLE_SYMBOL
   const displayedCandles = candles ?? SAMPLE_CANDLES[timeframe]
@@ -202,7 +215,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
             value={timeframe}
             onChange={(event) => onTimeframeChange(event.target.value as Timeframe)}
           >
-            {TIMEFRAMES.map((option) => <option key={option} value={option}>{option}</option>)}
+            {availableTimeframes.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
         <button
@@ -221,7 +234,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
         role="img"
         aria-label={`${displaySymbol} ${timeframe} candlestick chart`}
       />
-      {historyLimited && <p className="history-limit">Showing available {symbol ? 'Binance' : 'sample'} history</p>}
+      {historyLimited && <p className="history-limit">Showing available {symbol ?? 'sample'} history</p>}
     </section>
   )
 }

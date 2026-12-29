@@ -84,7 +84,7 @@ export type MarketInstrument = {
 export type MarketSourceStatus = {
   venue: string
   marketType: MarketType
-  status: 'connecting' | 'available' | 'degraded' | 'error'
+  status: 'connecting' | 'available' | 'degraded' | 'error' | 'blocked'
   message?: string
   updatedAt?: number
 }

@@ -5,6 +5,7 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   use: {
     ...devices['Desktop Chrome'],
+    ...(process.env.PLAYWRIGHT_CHANNEL === 'chrome' ? { channel: 'chrome' } : {}),
     baseURL: 'http://127.0.0.1:4173',
   },
   webServer: {

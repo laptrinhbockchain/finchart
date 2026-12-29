@@ -97,6 +97,8 @@ button, select { font: inherit; }
 }
 
 .data-badge--connecting span { background: #e6b45a; }
+.data-badge--blocked span { background: #e6b45a; }
+.data-badge--blocked { color: #e6c982; }
 .data-badge--degraded span, .data-badge--error span { background: #f07885; }
 .data-badge--error { color: #f29aa3; }
 
