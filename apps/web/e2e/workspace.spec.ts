@@ -207,3 +207,48 @@ test('keeps OKX identity selected and does not fall back after history fails', a
     await expect(panel).toHaveAttribute('data-candle-count', '0')
   }
 })
+
+test('keeps Bybit identity selected and does not fall back after history fails', async ({ page }) => {
+  const historyRequests: string[] = []
+  await page.route('**/api/status', (route) => route.fulfill({
+    json: [
+      { venue: 'binance', marketType: 'spot', status: 'available' },
+      { venue: 'okx', marketType: 'spot', status: 'available' },
+      { venue: 'bybit', marketType: 'spot', status: 'available', message: 'Bybit Spot available.' },
+    ],
+  }))
+  await page.route('**/api/markets?*', async (route) => {
+    const requestUrl = new URL(route.request().url())
+    if (requestUrl.searchParams.get('venue') === 'bybit') {
+      await route.fulfill({
+        json: [{
+          id: { venue: 'bybit', marketType: 'spot', symbol: 'BTCUSDT' },
+          displayName: 'BTC/USDT',
+          capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
+        }],
+      })
+      return
+    }
+    await route.fulfill({ json: [] })
+  })
+  await page.route('**/api/history?*', async (route) => {
+    const requestUrl = new URL(route.request().url())
+    historyRequests.push(requestUrl.searchParams.get('venue') ?? '')
+    await route.fulfill({
+      status: 429,
+      json: { error: { code: 'rate_limited', message: 'Bybit Spot rate limited this request.' } },
+    })
+  })
+  await page.goto('/')
+
+  await page.getByLabel('Data source').selectOption('bybit')
+  await expect(page.getByRole('alert')).toHaveText('Bybit Spot rate limited this request.')
+  await expect(page.getByLabel('Bybit Spot instrument')).toHaveValue('bybit:spot:BTCUSDT')
+  await expect(page.getByTestId('chart-panel')).toHaveCount(4)
+  await expect.poll(() => historyRequests.length).toBe(4)
+  expect(historyRequests.every((venue) => venue === 'bybit')).toBe(true)
+  for (const panel of await page.getByTestId('chart-panel').all()) {
+    await expect(panel.getByText('BTC/USDT', { exact: true })).toBeVisible()
+    await expect(panel).toHaveAttribute('data-candle-count', '0')
+  }
+})

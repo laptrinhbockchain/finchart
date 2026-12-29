@@ -5,7 +5,7 @@ import { SyncCoordinator } from './charts/syncCoordinator'
 import { TIMEFRAMES } from './charts/timeframes'
 
 type ChartSlot = { id: string; timeframe: Timeframe }
-type Source = 'sample' | 'binance' | 'okx'
+type Source = 'sample' | 'binance' | 'okx' | 'bybit'
 type StreamCandle = { type: 'candle'; subscriptionId: string; timeframe: Timeframe; candle: Candle }
 type StreamError = { type: 'error'; error?: { message?: string } }
 
@@ -46,8 +46,8 @@ function App() {
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
-  const selectedVenue = source === 'okx' ? 'okx' : 'binance'
-  const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : 'Binance Spot'
+  const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : 'binance'
+  const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : 'Binance Spot'
 
   useEffect(() => {
     if (source === 'sample') {
@@ -213,6 +213,7 @@ function App() {
               <option value="sample">Sample data</option>
               <option value="binance">Binance Spot</option>
               <option value="okx">OKX Spot</option>
+              <option value="bybit">Bybit Spot</option>
             </select>
           </label>
           {source !== 'sample' && (

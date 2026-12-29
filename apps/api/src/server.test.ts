@@ -14,6 +14,7 @@ import { createServer } from './server.js'
 
 const btc: MarketId = { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' }
 const okxBtc: MarketId = { venue: 'okx', marketType: 'spot', symbol: 'BTC-USDT' }
+const bybitBtc: MarketId = { venue: 'bybit', marketType: 'spot', symbol: 'BTCUSDT' }
 const candle: Candle = {
   time: 1_735_689_600,
   open: 100,
@@ -186,6 +187,30 @@ describe('market data HTTP API', () => {
     expect(response.statusCode).toBe(429)
     expect(response.json().error).toMatchObject({ code: 'rate_limited', retryAfterMs: 2000 })
     expect(okxCalls).toBe(1)
+    expect(fallback.historyCalls()).toBe(0)
+  })
+
+  it('exposes Bybit status and never routes a Bybit history failure to Binance', async () => {
+    let bybitCalls = 0
+    const selected = mockProvider({
+      getHistory: async () => { bybitCalls += 1; throw new MarketDataError('rate_limited', 'Bybit detail', 429) },
+      getStatus: () => ({ venue: 'bybit', marketType: 'spot', status: 'available' }),
+    }, bybitBtc)
+    const fallback = mockProvider({}, btc)
+    const registry = new ProviderRegistry()
+    registry.register(selected)
+    registry.register(fallback)
+    const app = createServer({ registry })
+    runningApps.push(app)
+
+    expect((await app.inject('/api/status')).json()).toEqual([
+      { venue: 'bybit', marketType: 'spot', status: 'available' },
+      { venue: 'binance', marketType: 'spot', status: 'available' },
+    ])
+    const response = await app.inject('/api/history?venue=bybit&marketType=spot&symbol=BTCUSDT&timeframe=15m')
+    expect(response.statusCode).toBe(429)
+    expect(response.json().error.code).toBe('rate_limited')
+    expect(bybitCalls).toBe(1)
     expect(fallback.historyCalls()).toBe(0)
   })
 
