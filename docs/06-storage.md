@@ -15,3 +15,9 @@ Allow saving as a new configuration, reopening, renaming, duplicating, deleting,
 Use IndexedDB through Dexie as the proposed store. Separate category, workspace, chart preset, and drawing tables. Version the schema and provide migrations when it changes. Export/import a versioned JSON allowlist containing categories, presets, the latest session, and drawing collections. Merge mode replaces records with matching IDs and replaces the latest session only when present; replace mode clears and restores all four stores atomically. Canceling a staged import changes nothing. Reject corrupt or unsupported schemas before writing. Exclude API credentials, provider-restricted market data, caches, and browser profiles from exports.
 
 Keep API credentials in the local Node.js service. Exclude credentials from backups. Store price data only as permitted by the source.
+
+## Binance candle cache
+
+The separate `finchart-binance-candles` IndexedDB database stores closed Binance candles by market and timeframe. The workspace displays cached candles while refreshing from the last closed candle. Cache failures fall back to network requests. The cache is excluded from settings backups and is removed when browser site data is cleared.
+
+See the [workspace and layout plan](12-workspace-ui-and-layout-plan.md) for pending snapshot and migration work.

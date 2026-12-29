@@ -64,3 +64,7 @@ npm run start --workspace=@finchart/api
 ```
 
 The API process does not log request tokens or raw provider error messages. Keep credentials inside future server-side provider adapters; do not place them in the frontend or browser messages.
+
+## Browser candle cache
+
+Binance history is cached in the browser as described in [storage](06-storage.md). The local API still supplies the instrument catalog and refreshes recent history. Cache data is not included in configuration backups.

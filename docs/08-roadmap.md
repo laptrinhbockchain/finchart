@@ -33,3 +33,7 @@ Add category management and named configurations. Complete when two different co
 Run unit, integration, and UI tests. Check four charts with long histories, network loss, and instrument changes. Document setup, credential configuration, and remaining limitations.
 
 Stages 3–6 can proceed once the data and chart contracts from Stage 2 are stable. Storage requires the configuration and drawing models to be defined.
+
+## 9. Workspace interface and complete layouts
+
+Follow the [workspace plan](12-workspace-ui-and-layout-plan.md) and the [OpenSpec tasks](../openspec/changes/trading-workspace-ui-and-layouts/tasks.md). The interface, price display selection, indicator popups and complete layout snapshots remain pending. The Binance cache and empty-chart guard were delivered in e199b43.

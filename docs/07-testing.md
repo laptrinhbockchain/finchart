@@ -104,3 +104,7 @@ For live smoke tests, record the provider, market, timeframe, date, result, and 
 | STORE-04 | Dexie v1-to-v2 migration test and `backupRepository.test.ts` invalid/unsupported import cases | Passed; validation rejects before writes and replacement uses a single IndexedDB transaction. |
 
 Live checks and fixture checks are separate evidence. The dated public REST smoke does not establish long-term provider availability or prove live WebSocket recovery.
+
+## Planned workspace acceptance checks
+
+The [workspace plan](12-workspace-ui-and-layout-plan.md) lists the pending UI and layout checks. Verify per-chart indicator popups, price display switching, drawing icons, independent saved snapshots, legacy imports, and viewport resizing. Preserve the Binance source-switch and cache regression tests.
