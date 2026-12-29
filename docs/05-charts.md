@@ -8,7 +8,7 @@ Lightweight Charts may constrain the visible range to loaded data. When history 
 
 ## Indicators
 
-Each chart stores its indicators, parameters, colors, visibility, and placement. Start with SMA, EMA, RSI, MACD, Bollinger Bands, ATR, and Volume. The lightweight-charts-indicators adapter manages calculation and rendering. Check warm-up data and separate licenses for community scripts.
+Each chart stores its indicators, parameters, colors, visibility, and placement. Start with SMA, EMA, RSI, MACD, Bollinger Bands, ATR, and Volume. The lightweight-charts-indicators adapter manages calculation and rendering. Check warm-up data. Use only the standard indicators initially; review each upstream license before enabling community scripts because their licenses can differ from the package license.
 
 ## Drawings
 

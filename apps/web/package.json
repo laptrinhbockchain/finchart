@@ -13,6 +13,8 @@
   "dependencies": {
     "@finchart/domain": "*",
     "lightweight-charts": "^5.4.0",
+    "lightweight-charts-indicators": "0.30.0",
+    "oakscriptjs": "0.29.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
   },

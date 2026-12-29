@@ -34,6 +34,48 @@ test('keeps chart count between one and four', async ({ page }) => {
   await expect(page.getByTestId('chart-panel')).toHaveCount(4)
 })
 
+test('keeps indicator configurations independent across charts and cleans up removed output', async ({ page }) => {
+  await page.goto('/')
+
+  await page.getByLabel('Chart 1 indicator to add').selectOption('sma')
+  await page.getByTestId('chart-1-indicators').getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByLabel('Chart 1 SMA length').fill('3')
+  const firstIndicator = page.getByTestId('indicator-chart-1-indicator-1')
+  await expect(firstIndicator).toHaveAttribute('data-output-ready', 'true')
+
+  await page.getByLabel('Chart 2 indicator to add').selectOption('ema')
+  await page.getByTestId('chart-2-indicators').getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByLabel('Chart 2 EMA length').fill('5')
+  const secondIndicator = page.getByTestId('indicator-chart-2-indicator-1')
+  await expect(secondIndicator).toHaveAttribute('data-output-ready', 'true')
+
+  await page.getByLabel('Chart 1 SMA length').fill('7')
+  await expect(page.getByLabel('Chart 1 SMA length')).toHaveValue('7')
+  await expect(page.getByLabel('Chart 2 EMA length')).toHaveValue('5')
+  await page.getByRole('button', { name: 'Hide Chart 1 SMA' }).click()
+  await expect(firstIndicator).toHaveAttribute('data-visible', 'false')
+  await expect(page.getByRole('button', { name: 'Show Chart 1 SMA' })).toBeVisible()
+  await expect(secondIndicator).toHaveAttribute('data-visible', 'true')
+  await page.getByRole('button', { name: 'Remove Chart 1 SMA' }).click()
+  await expect(firstIndicator).toHaveCount(0)
+  await expect(secondIndicator).toBeVisible()
+})
+
+test('renders and cleans up a chart-local volume pane', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Chart 1 indicator to add').selectOption('volume')
+  await page.getByTestId('chart-1-indicators').getByRole('button', { name: 'Add', exact: true }).click()
+
+  const volume = page.getByTestId('indicator-chart-1-indicator-1')
+  await expect(volume).toHaveAttribute('data-output-ready', 'true')
+  await page.getByRole('button', { name: 'Hide Chart 1 Volume' }).click()
+  await expect(volume).toHaveAttribute('data-visible', 'false')
+  await page.getByRole('button', { name: 'Show Chart 1 Volume' }).click()
+  await expect(volume).toHaveAttribute('data-output-ready', 'true')
+  await page.getByRole('button', { name: 'Remove Chart 1 Volume' }).click()
+  await expect(volume).toHaveCount(0)
+})
+
 test('synchronizes panning from each chart', async ({ page }) => {
   await page.goto('/')
   const panels = page.getByTestId('chart-panel')

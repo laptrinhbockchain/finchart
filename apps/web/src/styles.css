@@ -177,6 +177,17 @@ button, select { font: inherit; }
 
 .chart-plot { width: 100%; height: 300px; }
 
+.chart-indicators { display: grid; gap: 7px; padding: 8px 10px; border-top: 1px solid #202d43; }
+.chart-indicators__add, .chart-indicator { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.chart-indicators__add label, .chart-indicator label { display: inline-flex; align-items: center; gap: 5px; color: #7987a2; font-size: 10px; }
+.chart-indicators__add select, .chart-indicator input[type="number"] { padding: 4px 6px; font-size: 11px; }
+.chart-indicator input[type="number"] { width: 58px; }
+.chart-indicator input[type="color"] { width: 26px; height: 24px; padding: 1px; }
+.chart-indicator { padding-top: 6px; border-top: 1px solid #1c2940; }
+.chart-indicator strong { min-width: 76px; color: #c8d4ea; font-size: 11px; }
+.chart-indicator button, .chart-indicators__add button { padding: 4px 7px; font-size: 10px; }
+.chart-indicator__status { color: #d5a85e; font-size: 10px; }
+
 .history-limit {
   margin: 0;
   padding: 7px 12px;
