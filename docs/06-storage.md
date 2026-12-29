@@ -12,6 +12,6 @@ Allow saving as a new configuration, reopening, renaming, duplicating, deleting,
 
 ## Browser storage
 
-Use IndexedDB through Dexie as the proposed store. Separate category, workspace, chart preset, and drawing tables. Version the schema and provide migrations when it changes. Export and import JSON backups after schema validation.
+Use IndexedDB through Dexie as the proposed store. Separate category, workspace, chart preset, and drawing tables. Version the schema and provide migrations when it changes. Export/import a versioned JSON allowlist containing categories, presets, the latest session, and drawing collections. Merge mode replaces records with matching IDs and replaces the latest session only when present; replace mode clears and restores all four stores atomically. Canceling a staged import changes nothing. Reject corrupt or unsupported schemas before writing. Exclude API credentials, provider-restricted market data, caches, and browser profiles from exports.
 
 Keep API credentials in the local Node.js service. Exclude credentials from backups. Store price data only as permitted by the source.

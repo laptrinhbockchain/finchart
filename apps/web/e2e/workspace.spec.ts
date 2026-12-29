@@ -80,6 +80,35 @@ test('saves named presets explicitly and restores the latest workspace session',
   await expect(page.getByLabel('Chart preset').locator('option', { hasText: 'Wide' })).toHaveCount(1)
 })
 
+test('previews backup imports, supports cancel, and explicitly replaces local settings', async ({ page }) => {
+  await page.goto('/')
+  const categoryPanel = page.locator('.category-manager')
+  await categoryPanel.locator('summary').click()
+  await categoryPanel.getByLabel('New category name').fill('Existing')
+  await categoryPanel.getByRole('button', { name: 'Create category' }).click()
+
+  const file = {
+    name: 'finchart-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 'finchart-local-backup', schemaVersion: 1, exportedAt: new Date().toISOString(),
+      categories: [{ id: 'imported-category', name: 'Imported', position: 0, instruments: [], updatedAt: 1 }],
+      presets: [], session: null, drawings: [],
+    })),
+  }
+  const input = page.getByLabel('Import backup file')
+  await input.setInputFiles(file)
+  await expect(page.getByRole('region', { name: 'Backup preview' })).toContainText('1 categories · 0 presets · 0 session · 0 drawing collections')
+  await page.getByRole('button', { name: 'Cancel import' }).click()
+  await expect(page.getByLabel('Selected category').locator('option', { hasText: 'Existing' })).toHaveCount(1)
+
+  await input.setInputFiles(file)
+  await page.getByLabel('Import mode').selectOption('replace')
+  await page.getByRole('button', { name: 'Import backup', exact: true }).click()
+  await expect(page.getByLabel('Selected category').locator('option', { hasText: 'Imported' })).toHaveCount(1)
+  await expect(page.getByLabel('Selected category').locator('option', { hasText: 'Existing' })).toHaveCount(0)
+})
+
 test('keeps indicator configurations independent across charts and cleans up removed output', async ({ page }) => {
   await page.goto('/')
 

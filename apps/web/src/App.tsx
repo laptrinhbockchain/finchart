@@ -8,6 +8,7 @@ import { TIMEFRAMES } from './charts/timeframes'
 import { PresetRepository } from './storage/presetRepository'
 import { localDatabase, type ChartPresetRecord, type WorkspaceConfig } from './storage/localDatabase'
 import { type IndicatorInstance } from './charts/indicatorAdapter'
+import { BackupManager } from './storage/BackupManager'
 
 type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[] }
 type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
@@ -74,7 +75,7 @@ function App() {
 
   useEffect(() => {
     let active = true
-    void (async () => {
+    const restoreStoredWorkspace = async (replaceWithoutSession = false) => {
       const [session, drawingCollections, savedPresets] = await Promise.all([
         presetRepository.loadSession(), localDatabase.drawings.toArray(), presetRepository.list(),
       ])
@@ -92,10 +93,20 @@ function App() {
           setSelectedMarketId(`${session.market.venue}:${session.market.marketType}:${session.market.symbol}`)
         }
         nextChartId.current = Math.max(5, ...session.charts.map((chart) => Number(chart.id.replace('chart-', '')) + 1))
+      } else if (replaceWithoutSession) {
+        setSource('sample')
+        setSelectedMarketId('')
+        setCharts(INITIAL_CHARTS)
       }
       setWorkspaceReady(true)
-    })()
-    return () => { active = false }
+    }
+    void restoreStoredWorkspace()
+    const onImported = (event: Event) => {
+      const detail = (event as CustomEvent<{ mode?: string; hasSession?: boolean }>).detail
+      void restoreStoredWorkspace(detail?.mode === 'replace' && !detail.hasSession)
+    }
+    window.addEventListener('finchart-storage-imported', onImported)
+    return () => { active = false; window.removeEventListener('finchart-storage-imported', onImported) }
   }, [drawingWorkspace, presetRepository])
 
   useEffect(() => {
@@ -402,6 +413,7 @@ function App() {
             <button type="button" disabled={!selectedPresetId} onClick={() => void duplicatePreset()}>Duplicate</button>
             <button type="button" disabled={!selectedPresetId} onClick={() => void deletePreset()}>Delete</button>
           </div>
+          <BackupManager />
           {source !== 'sample' && (
             <label className="source-select">
               <span>{selectedSourceLabel} instrument</span>

@@ -46,6 +46,9 @@ export function CategoryManager({ catalog, catalogState, catalogMessage, onOpenI
       setError(errorMessage(reason))
       setLoading(false)
     })
+    const onImported = () => { void refresh() }
+    window.addEventListener('finchart-storage-imported', onImported)
+    return () => window.removeEventListener('finchart-storage-imported', onImported)
   }, [])
 
   useEffect(() => setRenameDraft(''), [selectedCategoryId])
