@@ -76,6 +76,88 @@ test('renders and cleans up a chart-local volume pane', async ({ page }) => {
   await expect(volume).toHaveCount(0)
 })
 
+test('places, drags, locks, hides, deletes, and undoes a trend line', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  await page.getByLabel('Chart 1 drawing tool').selectOption('trend-line')
+
+  const firstAnchor = { x: box!.x + box!.width * 0.3, y: box!.y + box!.height * 0.32 }
+  const secondAnchor = { x: box!.x + box!.width * 0.45, y: box!.y + box!.height * 0.43 }
+  await page.mouse.click(firstAnchor.x, firstAnchor.y)
+  await page.mouse.click(secondAnchor.x, secondAnchor.y)
+
+  const row = page.getByTestId('drawing-chart-1-drawing-1')
+  await expect(row).toBeVisible()
+  const anchorsBeforeDrag = await row.getAttribute('data-anchors')
+  const visibleRangeBeforeDrag = await panel.getAttribute('data-visible-range')
+  await page.getByLabel('Chart 1 drawing tool').selectOption('select')
+  await page.mouse.move(firstAnchor.x, firstAnchor.y)
+  await page.mouse.down()
+  await page.mouse.move(firstAnchor.x + 24, firstAnchor.y + 18, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(() => row.getAttribute('data-anchors')).not.toBe(anchorsBeforeDrag)
+  await expect(panel).toHaveAttribute('data-visible-range', visibleRangeBeforeDrag!)
+
+  const anchorsAfterDrag = await row.getAttribute('data-anchors')
+  await page.getByLabel('Chart 1 Trend line 1 color').fill('#aabbcc')
+  await expect(page.getByLabel('Chart 1 Trend line 1 color')).toHaveValue('#aabbcc')
+  await page.getByRole('button', { name: 'Lock Chart 1 Trend line 1' }).click()
+  await expect(row).toHaveAttribute('data-locked', 'true')
+  await page.mouse.move(firstAnchor.x + 24, firstAnchor.y + 18)
+  await page.mouse.down()
+  await page.mouse.move(firstAnchor.x + 48, firstAnchor.y + 30, { steps: 4 })
+  await page.mouse.up()
+  await expect(row).toHaveAttribute('data-anchors', anchorsAfterDrag!)
+  await page.getByLabel('Chart 1 timeframe').selectOption('3D')
+  await expect(row).toHaveAttribute('data-anchors', anchorsAfterDrag!)
+  await page.getByRole('button', { name: 'Hide Chart 1 Trend line 1' }).click()
+  await expect(row).toHaveAttribute('data-visible', 'false')
+  await page.getByRole('button', { name: 'Delete Chart 1 Trend line 1' }).click()
+  await expect(row).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo Chart 1 drawing' }).click()
+  await expect(page.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+})
+
+test('places the single-anchor lines and cancels a partial ray', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  const anchor = { x: box!.x + box!.width * 0.35, y: box!.y + box!.height * 0.4 }
+
+  await page.getByLabel('Chart 1 drawing tool').selectOption('horizontal-line')
+  await page.mouse.click(anchor.x, anchor.y)
+  await expect(page.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await page.getByLabel('Chart 1 drawing tool').selectOption('vertical-line')
+  await page.mouse.click(anchor.x + 40, anchor.y)
+  await expect(page.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
+  await page.getByLabel('Chart 1 drawing tool').selectOption('ray')
+  await page.mouse.click(anchor.x, anchor.y)
+  await expect(plot).toHaveAttribute('data-drawing-count', '2')
+  await page.keyboard.press('Escape')
+  await expect(plot).toHaveAttribute('data-drawing-count', '2')
+  await expect(page.getByLabel('Chart 1 drawing tool')).toHaveValue('select')
+})
+
+test('removes drawing primitives with their chart', async ({ page }) => {
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+  const chartId = await panels.nth(0).getAttribute('data-chart-id')
+  const plot = panels.nth(0).locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  await page.getByLabel('Chart 1 drawing tool').selectOption('horizontal-line')
+  await page.mouse.click(box!.x + box!.width * 0.4, box!.y + box!.height * 0.4)
+  await expect(panels.nth(0).locator('[data-testid^="drawing-"]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Remove chart 1' }).click()
+  await expect(panels).toHaveCount(3)
+  await expect(page.locator(`[data-chart-id="${chartId}"]`)).toHaveCount(0)
+})
+
 test('synchronizes panning from each chart', async ({ page }) => {
   await page.goto('/')
   const panels = page.getByTestId('chart-panel')
@@ -153,10 +235,10 @@ test('clears the target crosshair when the source timestamp is in a candle gap',
 
   const fifteenMinuteCandles = createFixture('15m')
   const missingTimestamp = getBucketEnd('15m', fifteenMinuteCandles[FIXTURE_GAP_INDEX - 1]!.time)
-  const x = box!.x + (box!.width - 64) * (4 / 24)
-  await page.mouse.move(x, box!.y + box!.height * 0.5)
+  const targetTime = String(missingTimestamp)
+  await page.mouse.move(box!.x + (box!.width - 64) * 4 / 24, box!.y + box!.height * 0.5)
 
-  await expect.poll(() => panels.nth(1).getAttribute('data-synced-crosshair-time')).toBe(String(missingTimestamp))
+  await expect(panels.nth(1)).toHaveAttribute('data-synced-crosshair-time', targetTime)
   await expect(panels.nth(0)).toHaveAttribute('data-synced-crosshair-time', '')
   expect(missingTimestamp).toBe(FIXTURE_END - 20 * 60 * 60)
 })
@@ -168,7 +250,7 @@ test('shows when panning reaches the available sample history', async ({ page })
   const box = await plot.boundingBox()
   expect(box).not.toBeNull()
 
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     await page.mouse.move(box!.x + box!.width * 0.1, box!.y + box!.height * 0.5)
     await page.mouse.down()
     await page.mouse.move(box!.x + box!.width * 0.8, box!.y + box!.height * 0.5, { steps: 5 })

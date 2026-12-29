@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   CandlestickSeries,
   createChart,
@@ -15,6 +15,24 @@ import { mapVisibleRangeToHistory } from './rangeMapping'
 import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
 import { TIMEFRAMES, type Timeframe } from './timeframes'
 import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, type IndicatorKind, chartTimeOffset } from './indicatorAdapter'
+import { DrawingPrimitive } from './drawingPrimitive'
+import { hitTestDrawing } from './drawingGeometry'
+import { DrawingHistory, requiredAnchorCount, type ChartDrawing, type DrawingAnchor, type DrawingType } from './drawingModel'
+
+type DrawingTool = 'select' | DrawingType
+type DrawingDrag = { drawingId: string; anchorIndex: number; pointerId: number }
+
+const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
+  select: 'Select',
+  'trend-line': 'Trend line',
+  'horizontal-line': 'Horizontal line',
+  'vertical-line': 'Vertical line',
+  ray: 'Ray',
+}
+
+function requiredAnchorCountForTool(tool: DrawingTool): number {
+  return tool === 'select' ? 0 : requiredAnchorCount(tool)
+}
 
 type ChartPanelProps = {
   id: string
@@ -53,18 +71,29 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const indicatorControllerRef = useRef<ChartIndicatorController | null>(null)
+  const drawingPrimitiveRef = useRef<DrawingPrimitive | null>(null)
+  const drawingHistoryRef = useRef(new DrawingHistory())
+  const nextDrawingId = useRef(1)
+  const drawingDragRef = useRef<DrawingDrag | null>(null)
   const nextIndicatorId = useRef(1)
   const timeframeRef = useRef(timeframe)
   const calendarRef = useRef(calendar)
   const candlesRef = useRef<readonly Candle[]>(candles ?? SAMPLE_CANDLES[timeframe])
   const visibleRangeRef = useRef<TimeRange | null>(INITIAL_VISIBLE_RANGE)
   const synchronizedRangeRef = useRef<TimeRange | null>(null)
+  const applyingSynchronizedRangeRef = useRef(false)
+  const synchronizedCrosshairRef = useRef<number | null | undefined>(undefined)
   const [visibleRange, setVisibleRange] = useState<TimeRange | null>(INITIAL_VISIBLE_RANGE)
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
   const [historyLimited, setHistoryLimited] = useState(false)
   const [indicators, setIndicators] = useState<IndicatorInstance[]>([])
   const [indicatorAvailability, setIndicatorAvailability] = useState<Record<string, boolean>>({})
   const [indicatorToAdd, setIndicatorToAdd] = useState<IndicatorKind>('sma')
+  const [drawings, setDrawings] = useState<readonly ChartDrawing[]>([])
+  const [drawingTool, setDrawingTool] = useState<DrawingTool>('select')
+  const [pendingDrawingAnchor, setPendingDrawingAnchor] = useState<DrawingAnchor | null>(null)
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
+  const [drawingStatus, setDrawingStatus] = useState('')
   timeframeRef.current = timeframe
   calendarRef.current = calendar
   candlesRef.current = candles ?? SAMPLE_CANDLES[timeframe]
@@ -102,6 +131,9 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     seriesRef.current = series
     const indicatorController = new ChartIndicatorController(chart, series)
     indicatorControllerRef.current = indicatorController
+    const drawingPrimitive = new DrawingPrimitive(series, () => calendarRef.current)
+    drawingPrimitiveRef.current = drawingPrimitive
+    series.attachPrimitive(drawingPrimitive)
     series.setData(candlesRef.current.map((candle) => ({
       time: toChartTime(candle.time, calendar),
       open: candle.open,
@@ -113,6 +145,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
     const onVisibleRange = (range: { from: Time; to: Time } | null) => {
       if (!range) return
+      if (applyingSynchronizedRangeRef.current) return
       const absoluteRange = { from: toSourceTime(toTimestamp(range.from), calendarRef.current), to: toSourceTime(toTimestamp(range.to), calendarRef.current) }
       const synchronizedRange = synchronizedRangeRef.current
       if (synchronizedRange) {
@@ -128,6 +161,8 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
     const onCrosshairMove = (parameter: { time?: Time }) => {
       const timestamp = parameter.time === undefined ? null : toSourceTime(toTimestamp(parameter.time), calendarRef.current)
+      if (timestamp === synchronizedCrosshairRef.current) return
+      synchronizedCrosshairRef.current = undefined
       setCrosshairTime(timestamp)
       if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishCrosshair(id, timestamp)
     }
@@ -146,11 +181,21 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
         visibleRangeRef.current = mapping.range
         setVisibleRange(mapping.range)
         synchronizedRangeRef.current = mapping.range
+        applyingSynchronizedRangeRef.current = true
         chart.timeScale().setVisibleRange(toChartRange(mapping.range, calendarRef.current))
+        applyingSynchronizedRangeRef.current = false
+        const appliedRange = chart.timeScale().getVisibleRange()
+        if (appliedRange) {
+          synchronizedRangeRef.current = {
+            from: toSourceTime(toTimestamp(appliedRange.from), calendarRef.current),
+            to: toSourceTime(toTimestamp(appliedRange.to), calendarRef.current),
+          }
+        }
         return
       }
 
       if (event.timestamp === null) {
+        synchronizedCrosshairRef.current = null
         chart.clearCrosshairPosition()
         setCrosshairTime(null)
         return
@@ -158,11 +203,13 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
       const candle = findCandleAtTimestamp(candles, currentTimeframe, event.timestamp)
       if (!candle) {
+        synchronizedCrosshairRef.current = null
         chart.clearCrosshairPosition()
         setCrosshairTime(null)
         return
       }
 
+      synchronizedCrosshairRef.current = candle.time
       chart.setCrosshairPosition(candle.close, toChartTime(candle.time, calendarRef.current), series)
       setCrosshairTime(candle.time)
     })
@@ -170,6 +217,8 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     return () => {
       indicatorController.dispose()
       indicatorControllerRef.current = null
+      series.detachPrimitive(drawingPrimitive)
+      drawingPrimitiveRef.current = null
       unsubscribe()
       chart.timeScale().unsubscribeVisibleTimeRangeChange(onVisibleRange)
       chart.unsubscribeCrosshairMove(onCrosshairMove)
@@ -178,6 +227,22 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       seriesRef.current = null
     }
   }, [coordinator, id])
+
+  useEffect(() => {
+    drawingPrimitiveRef.current?.setDrawings(drawings, selectedDrawingId)
+  }, [drawings, selectedDrawingId, timeframe, calendar])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (pendingDrawingAnchor) setDrawingStatus('Drawing canceled')
+      setPendingDrawingAnchor(null)
+      setDrawingTool('select')
+      drawingDragRef.current = null
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pendingDrawingAnchor])
 
   useEffect(() => {
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
@@ -225,6 +290,116 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     })
   }
 
+  function refreshDrawings(status?: string) {
+    setDrawings([...drawingHistoryRef.current.drawings])
+    if (status !== undefined) setDrawingStatus(status)
+  }
+
+  function anchorFromPointer(event: ReactPointerEvent<HTMLDivElement>): DrawingAnchor | null {
+    const chart = chartRef.current
+    const series = seriesRef.current
+    const bounds = plotRef.current?.getBoundingClientRect()
+    if (!chart || !series || !bounds) return null
+    const x = event.clientX - bounds.left
+    const y = event.clientY - bounds.top
+    const chartTime = chart.timeScale().coordinateToTime(x)
+    const price = series.coordinateToPrice(y)
+    if (chartTime === null || price === null) return null
+    return { time: toSourceTime(toTimestamp(chartTime), calendarRef.current), price }
+  }
+
+  function pointerPoint(event: ReactPointerEvent<HTMLDivElement>) {
+    const bounds = plotRef.current?.getBoundingClientRect()
+    return bounds ? { x: event.clientX - bounds.left, y: event.clientY - bounds.top } : null
+  }
+
+  function createDrawing(type: DrawingType, anchors: DrawingAnchor[]) {
+    const next: ChartDrawing = {
+      id: `${id}-drawing-${nextDrawingId.current++}`,
+      type,
+      anchors,
+      style: { color: '#f3ba57', lineWidth: 2 },
+      visible: true,
+      locked: false,
+    }
+    if (drawingHistoryRef.current.add(next)) {
+      setSelectedDrawingId(next.id)
+      refreshDrawings(`Added ${DRAWING_TOOL_LABELS[type]}`)
+    }
+  }
+
+  function onDrawingPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const point = pointerPoint(event)
+    if (!point) return
+    if (drawingTool !== 'select') {
+      const anchor = anchorFromPointer(event)
+      if (!anchor) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.setPointerCapture(event.pointerId)
+      if (drawingTool === 'horizontal-line' || drawingTool === 'vertical-line') {
+        createDrawing(drawingTool, [anchor])
+        return
+      }
+      if (!pendingDrawingAnchor) {
+        setPendingDrawingAnchor(anchor)
+        setDrawingStatus(`Place second anchor for ${DRAWING_TOOL_LABELS[drawingTool]}`)
+        return
+      }
+      createDrawing(drawingTool, [pendingDrawingAnchor, anchor])
+      setPendingDrawingAnchor(null)
+      return
+    }
+
+    const hit = hitTestDrawing(drawings, point, (anchor) => drawingPrimitiveRef.current?.project(anchor) ?? null)
+    setSelectedDrawingId(hit?.drawingId ?? null)
+    if (!hit || hit.anchorIndex === null) return
+    const drawing = drawings.find((item) => item.id === hit.drawingId)
+    if (!drawing || drawing.locked) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drawingDragRef.current = { drawingId: hit.drawingId, anchorIndex: hit.anchorIndex, pointerId: event.pointerId }
+  }
+
+  function onDrawingPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = drawingDragRef.current
+    if (drag && drag.pointerId === event.pointerId) {
+      const anchor = anchorFromPointer(event)
+      event.preventDefault()
+      event.stopPropagation()
+      if (anchor && drawingHistoryRef.current.updateAnchor(drag.drawingId, drag.anchorIndex, anchor)) refreshDrawings('Anchor moved')
+      return
+    }
+    if (drawingTool !== 'select' && pendingDrawingAnchor) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
+  function onDrawingPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = drawingDragRef.current
+    if (drag?.pointerId === event.pointerId) {
+      drawingDragRef.current = null
+      event.preventDefault()
+      event.stopPropagation()
+    } else if (drawingTool !== 'select') {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
+  function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked'>>) {
+    if (drawingHistoryRef.current.update(drawingId, patch)) refreshDrawings()
+  }
+
+  function undoDrawing() {
+    if (!drawingHistoryRef.current.undo()) return
+    const stillExists = drawingHistoryRef.current.drawings.some((drawing) => drawing.id === selectedDrawingId)
+    if (!stillExists) setSelectedDrawingId(null)
+    refreshDrawings('Drawing change undone')
+  }
+
   const displaySymbol = symbol ?? SAMPLE_SYMBOL
   const displayedCandles = candles ?? SAMPLE_CANDLES[timeframe]
 
@@ -264,11 +439,31 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
           ×
         </button>
       </header>
+      <div className="chart-drawing-tools">
+        <label>
+          <span>Drawing tool</span>
+          <select aria-label={`Chart ${index} drawing tool`} value={drawingTool} onChange={(event) => {
+            const tool = event.target.value as DrawingTool
+            setDrawingTool(tool)
+            setPendingDrawingAnchor(null)
+            setDrawingStatus(tool === 'select' ? '' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
+          }}>
+            {Object.entries(DRAWING_TOOL_LABELS).map(([tool, label]) => <option key={tool} value={tool}>{label}</option>)}
+          </select>
+        </label>
+        <button type="button" aria-label={`Undo Chart ${index} drawing`} disabled={!drawingHistoryRef.current.canUndo} onClick={undoDrawing}>Undo</button>
+        <span role="status" aria-live="polite">{drawingStatus}</span>
+      </div>
       <div
         className="chart-plot"
         ref={plotRef}
         role="img"
         aria-label={`${displaySymbol} ${timeframe} candlestick chart`}
+        data-drawing-count={drawings.length}
+        onPointerDownCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerDown : undefined}
+        onPointerMoveCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerMove : undefined}
+        onPointerUpCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerUp : undefined}
+        onPointerCancelCapture={drawingTool !== 'select' || drawings.length > 0 ? () => { drawingDragRef.current = null } : undefined}
       />
       <div className="chart-indicators" data-testid={`chart-${index}-indicators`}>
         <div className="chart-indicators__add">
@@ -298,6 +493,22 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
           )
         })}
       </div>
+      {drawings.length > 0 && <div className="chart-drawings" data-testid={`chart-${index}-drawings`}>
+        {drawings.map((drawing, drawingIndex) => {
+          const label = `${DRAWING_TOOL_LABELS[drawing.type]} ${drawingIndex + 1}`
+          return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible}>
+            <button type="button" aria-label={`Select Chart ${index} ${label}`} onClick={() => setSelectedDrawingId(drawing.id)}>{label}</button>
+            <label><span>Color</span><input aria-label={`Chart ${index} ${label} color`} type="color" value={drawing.style.color} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { style: { ...drawing.style, color: event.target.value } })} /></label>
+            <button type="button" aria-label={`${drawing.locked ? 'Unlock' : 'Lock'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { locked: !drawing.locked })}>{drawing.locked ? 'Unlock' : 'Lock'}</button>
+            <button type="button" aria-label={`${drawing.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { visible: !drawing.visible })}>{drawing.visible ? 'Hide' : 'Show'}</button>
+            <button type="button" aria-label={`Delete Chart ${index} ${label}`} onClick={() => {
+              drawingHistoryRef.current.remove(drawing.id)
+              if (selectedDrawingId === drawing.id) setSelectedDrawingId(null)
+              refreshDrawings('Drawing deleted')
+            }}>Delete</button>
+          </div>
+        })}
+      </div>}
       {historyLimited && <p className="history-limit">Showing available {symbol ?? 'sample'} history</p>}
     </section>
   )

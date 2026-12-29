@@ -12,9 +12,9 @@ Each chart stores its indicators, parameters, colors, visibility, and placement.
 
 ## Drawings
 
-Use series primitives to render shapes tied to price and time scales. Separate the drawing model from pixel coordinates. Each drawing has an ID, type, time and price anchors, style, and lock state.
+The initial drawing layer supports trend lines, horizontal lines, vertical lines, and rays. Each drawing has a stable ID, time and price anchors, color/line style, visibility, and lock state. Anchors are stored in chart data coordinates while a Lightweight Charts series primitive projects them to pixels. Placement, anchor dragging, selection, lock, hide, delete, and undo are supported in memory per chart; this initial layer does not persist drawings across reloads.
 
-The proposed tools include trend lines, horizontal and vertical lines, rays, parallel channels, rectangles, ellipses, polylines, arrows, text, Fibonacci tools, buy and sell ranges, and time or price measurements. Evaluate Pitchfork and Gann in a later expansion.
+Later drawing tools include parallel channels, rectangles, ellipses, polylines, arrows, text, Fibonacci tools, buy and sell ranges, and time or price measurements. Evaluate Pitchfork and Gann in a later expansion.
 
 Support selection, anchor dragging, color editing, locking, hiding, deletion, and undo. Share drawings by instrument by default, with a toggle for chart-specific drawings. Never share between venues that happen to use the same pair name.
 

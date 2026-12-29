@@ -176,6 +176,16 @@ button, select { font: inherit; }
 .icon-button:enabled:hover, .add-button:enabled:hover { border-color: #5b71a0; background: #192640; }
 
 .chart-plot { width: 100%; height: 300px; }
+.chart-drawing-tools, .chart-drawing { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.chart-drawing-tools { min-height: 34px; padding: 5px 10px; border-bottom: 1px solid #202d43; }
+.chart-drawing-tools label, .chart-drawing label { display: inline-flex; align-items: center; gap: 5px; color: #7987a2; font-size: 10px; }
+.chart-drawing-tools select { padding: 4px 6px; font-size: 11px; }
+.chart-drawing-tools button, .chart-drawing button { padding: 4px 7px; font-size: 10px; }
+.chart-drawing-tools > span { color: #d5a85e; font-size: 10px; }
+.chart-drawings { display: grid; gap: 5px; padding: 7px 10px; border-top: 1px solid #202d43; }
+.chart-drawing { padding: 5px; border-radius: 5px; }
+.chart-drawing--selected { background: #17243a; }
+.chart-drawing input[type="color"] { width: 25px; height: 22px; padding: 1px; }
 
 .chart-indicators { display: grid; gap: 7px; padding: 8px 10px; border-top: 1px solid #202d43; }
 .chart-indicators__add, .chart-indicator { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
