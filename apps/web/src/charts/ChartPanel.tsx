@@ -223,7 +223,9 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       low: candle.low,
       close: candle.close,
     })))
-    chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE, calendarRef.current))
+    if (chart.timeScale().getVisibleRange()) {
+      chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE, calendarRef.current))
+    }
 
     const onVisibleRange = (range: { from: Time; to: Time } | null) => {
       if (!range) return
@@ -259,7 +261,8 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       if (event.type === 'range') {
         const mapping = mapVisibleRangeToHistory(candles, currentTimeframe, event.range)
         setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
-        if (!mapping.range) return
+        // Other charts can publish while this series is still loading its data.
+        if (!mapping.range || !chart.timeScale().getVisibleRange()) return
         visibleRangeRef.current = mapping.range
         setVisibleRange(mapping.range)
         synchronizedRangeRef.current = mapping.range
@@ -284,7 +287,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       }
 
       const candle = findCandleAtTimestamp(candles, currentTimeframe, event.timestamp)
-      if (!candle) {
+      if (!candle || !chart.timeScale().getVisibleRange()) {
         synchronizedCrosshairRef.current = null
         chart.clearCrosshairPosition()
         setCrosshairTime(null)
@@ -351,7 +354,8 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     if (mapping.range) {
       visibleRangeRef.current = mapping.range
       setVisibleRange(mapping.range)
-      chartRef.current?.timeScale().setVisibleRange(toChartRange(mapping.range, calendar))
+      const timeScale = chartRef.current?.timeScale()
+      if (timeScale?.getVisibleRange()) timeScale.setVisibleRange(toChartRange(mapping.range, calendar))
     }
   }, [candles, calendar, timeframe])
 

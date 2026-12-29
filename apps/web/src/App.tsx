@@ -9,6 +9,7 @@ import { PresetRepository } from './storage/presetRepository'
 import { localDatabase, type ChartPresetRecord, type WorkspaceConfig } from './storage/localDatabase'
 import { type IndicatorInstance } from './charts/indicatorAdapter'
 import { BackupManager } from './storage/BackupManager'
+import { binanceCandleCache, loadBinanceHistory } from './storage/binanceCandleCache'
 
 type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[] }
 type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
@@ -203,26 +204,44 @@ function App() {
 
     void (async () => {
       const historyResults = await Promise.allSettled(activeTimeframes.map(async (timeframe) => {
-        const params = new URLSearchParams({
-          venue: selectedMarket.id.venue,
-          marketType: selectedMarket.id.marketType,
-          symbol: selectedMarket.id.symbol,
-          timeframe,
-          limit: '500',
-        })
-        const response = await fetch(`${API_BASE_URL}/api/history?${params}`, { signal: controller.signal })
-        const payload = await response.json() as unknown
-        if (!response.ok) throw new Error(parseError(payload) ?? `${selectedSourceLabel} history is unavailable.`)
-        return [timeframe, payload as Candle[]] as const
+        const fetchHistory = async (limit: number, from?: number) => {
+          const params = new URLSearchParams({
+            venue: selectedMarket.id.venue,
+            marketType: selectedMarket.id.marketType,
+            symbol: selectedMarket.id.symbol,
+            timeframe,
+            limit: String(limit),
+          })
+          if (from !== undefined) params.set('from', String(from))
+          const response = await fetch(`${API_BASE_URL}/api/history?${params}`, { signal: controller.signal })
+          const payload = await response.json() as unknown
+          if (!response.ok) throw new Error(parseError(payload) ?? `${selectedSourceLabel} history is unavailable.`)
+          return payload as Candle[]
+        }
+        if (selectedMarket.id.venue === 'binance') {
+          const result = await loadBinanceHistory(selectedMarket.id, timeframe, fetchHistory, controller.signal, (cached) => {
+            if (!controller.signal.aborted) setLiveCandles((current) => ({ ...current, [timeframe]: cached }))
+          })
+          return { timeframe, ...result }
+        }
+        return { timeframe, candles: await fetchHistory(500), stale: false }
       }))
       if (controller.signal.aborted) return
       const candles: Partial<Record<Timeframe, Candle[]>> = {}
       let historyError: string | undefined
+      let usingCache = false
       for (const result of historyResults) {
-        if (result.status === 'fulfilled') candles[result.value[0]] = result.value[1]
+        if (result.status === 'fulfilled') {
+          candles[result.value.timeframe] = result.value.candles
+          usingCache ||= result.value.stale
+        }
         else historyError ??= result.reason instanceof Error ? result.reason.message : `${selectedSourceLabel} history is unavailable.`
       }
       setLiveCandles(candles)
+      if (usingCache) {
+        setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'degraded', message: 'Showing cached Binance candles; refresh failed.' })
+        return
+      }
       if (historyError) {
         setSourceStatus({ venue: selectedVenue, marketType: selectedMarketType, status: 'error', message: historyError })
         return
@@ -276,6 +295,9 @@ function App() {
           return
         }
         if (message.type !== 'candle' || !activeTimeframes.includes(message.timeframe)) return
+        if (selectedMarket.id.venue === 'binance' && message.candle.isClosed) {
+          void binanceCandleCache.putClosed(selectedMarket.id, message.timeframe, [message.candle]).catch(() => {})
+        }
         setLiveCandles((current) => {
           const byTime = new Map((current[message.timeframe] ?? []).map((candle) => [candle.time, candle]))
           byTime.set(message.candle.time, message.candle)
