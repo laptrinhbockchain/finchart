@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Candle, MarketId, MarketInstrument, MarketSourceStatus, Timeframe } from '@finchart/domain'
+import { marketKey, type Candle, type MarketId, type MarketInstrument, type MarketSourceStatus, type Timeframe } from '@finchart/domain'
+import { CategoryManager } from './categories/CategoryManager'
 import { ChartPanel } from './charts/ChartPanel'
 import { DrawingWorkspace } from './charts/drawingWorkspace'
 import { SyncCoordinator } from './charts/syncCoordinator'
@@ -47,6 +48,7 @@ function App() {
     message: 'Deterministic sample data',
   })
   const nextChartId = useRef(5)
+  const pendingCategoryMarket = useRef<MarketId | null>(null)
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
@@ -94,8 +96,18 @@ function App() {
         setSourceStatus(status)
         setMarkets(instruments)
         if (status.status === 'error' || status.status === 'blocked') return
-        const initialMarket = instruments.find((item) => item.id.symbol === (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT')) ?? instruments[0]
+        const requestedMarket = pendingCategoryMarket.current
+        const requestedMatch = requestedMarket && requestedMarket.venue === selectedVenue && requestedMarket.marketType === selectedMarketType
+          ? instruments.find((item) => marketKey(item.id) === marketKey(requestedMarket))
+          : undefined
+        const requestedTarget = requestedMarket?.venue === selectedVenue && requestedMarket.marketType === selectedMarketType ? requestedMarket : null
+        const initialMarket = requestedTarget ? requestedMatch : instruments.find((item) => item.id.symbol === (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT')) ?? instruments[0]
         if (initialMarket) setSelectedMarketId(idForMarket(initialMarket))
+        if (requestedMatch) pendingCategoryMarket.current = null
+        else if (requestedTarget) {
+          pendingCategoryMarket.current = null
+          setSourceStatus({ ...status, status: 'error', message: `${requestedTarget.symbol} is not available in the ${selectedSourceLabel} catalog.` })
+        }
         setMarketsLoaded(true)
         if (instruments.length === 0) {
           setSourceStatus({ ...status, status: 'error', message: status.message ?? `No ${selectedSourceLabel} instruments are available.` })
@@ -228,6 +240,17 @@ function App() {
     setCharts((current) => current.map((chart) => chart.id === id ? { ...chart, timeframe } : chart))
   }
 
+  function openCategoryInstrument(market: MarketId) {
+    const nextSource: Source = market.venue === 'okx' ? 'okx' : market.venue === 'bybit' ? 'bybit' : market.venue === 'ssi' ? 'ssi-equity' : 'binance'
+    const targetId = `${market.venue}:${market.marketType}:${market.symbol}`
+    if (nextSource === source && marketsLoaded && markets.some((item) => marketKey(item.id) === marketKey(market))) {
+      setSelectedMarketId(targetId)
+      return
+    }
+    pendingCategoryMarket.current = market
+    setSource(nextSource)
+  }
+
   return (
     <main className="workspace">
       <header className="workspace__header">
@@ -288,6 +311,12 @@ function App() {
           </button>
         </div>
       </header>
+      <CategoryManager
+        catalog={markets}
+        catalogState={source === 'sample' ? 'unavailable' : marketsLoaded ? 'ready' : sourceStatus.status === 'error' || sourceStatus.status === 'blocked' ? 'error' : 'loading'}
+        catalogMessage={sourceStatus.message}
+        onOpenInstrument={openCategoryInstrument}
+      />
       {source !== 'sample' && (sourceStatus.status === 'error' || sourceStatus.status === 'blocked') && sourceStatus.message && (
         <p className="source-error" role="alert">{sourceStatus.message}</p>
       )}

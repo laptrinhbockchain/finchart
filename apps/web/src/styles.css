@@ -113,6 +113,34 @@ button, select { font: inherit; }
 .source-select select { max-width: 210px; padding: 7px 9px; }
 .source-select select:disabled { opacity: 0.6; }
 
+.category-manager {
+  width: min(100%, 1600px);
+  margin: -8px auto 14px;
+  border: 1px solid #24314a;
+  border-radius: 8px;
+  background: #101827;
+}
+.category-manager > summary { padding: 10px 13px; color: #dce5f7; cursor: pointer; font-size: 12px; font-weight: 600; }
+.category-manager > summary span { margin-left: 8px; color: #7987a2; font-weight: 400; }
+.category-manager__content { display: grid; gap: 12px; padding: 12px; border-top: 1px solid #24314a; }
+.category-manager__header, .category-manager__create, .category-manager__toolbar, .category-manager__search, .category-manager__members li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.category-manager__header { justify-content: space-between; }
+.category-manager h2, .category-manager h3 { margin: 0; color: #dce5f7; font-size: 12px; }
+.category-manager label { display: inline-flex; align-items: center; gap: 6px; color: #8998b3; font-size: 11px; }
+.category-manager input, .category-manager select, .category-manager button { min-height: 29px; padding: 5px 8px; border: 1px solid #2a3954; border-radius: 6px; background: #131d30; color: #dce5f7; font: inherit; font-size: 11px; }
+.category-manager button { cursor: pointer; }
+.category-manager button:disabled { cursor: default; opacity: 0.45; }
+.category-manager__toolbar { padding: 8px; border: 1px solid #202d43; border-radius: 6px; }
+.category-manager__search { align-items: flex-start; }
+.category-manager__search > label { width: min(100%, 360px); flex-direction: column; align-items: flex-start; }
+.category-manager__search input { width: 100%; }
+.category-manager__results, .category-manager__members ol { display: grid; width: 100%; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.category-manager__results li, .category-manager__members li { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px; border-radius: 5px; background: #131d30; }
+.category-manager__results li span, .category-manager__members li span { flex: 1; color: #b9c6dc; font-size: 11px; }
+.category-manager__members { display: grid; gap: 7px; }
+.category-manager__empty, .category-manager__message { margin: 0; color: #9cabc4; font-size: 11px; }
+.category-manager__message--error, .category-manager [role="alert"] { color: #f29aa3; }
+
 .source-error {
   width: min(100%, 1600px);
   margin: -10px auto 14px;

@@ -2,7 +2,7 @@
 
 ## Categories
 
-Each category has an ID, a name, and an ordered list of MarketId values. An instrument can belong to multiple categories. Support creating, renaming, deleting, adding, removing, and reordering instruments.
+Each category has an ID, a name, a category position, an update time, and an ordered list of MarketId values. Instrument identity is the venue, market type, and native symbol, not its display name. An instrument can belong to multiple categories; changing or deleting one membership does not affect other categories. Support creating, renaming, deleting, and reordering categories and adding, removing, and reordering instruments. The initial Dexie IndexedDB schema is version 1 and stores category records only. After reload, select the first category in the saved category order.
 
 ## Chart configurations
 

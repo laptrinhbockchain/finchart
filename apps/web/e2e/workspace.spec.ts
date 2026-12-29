@@ -76,6 +76,81 @@ test('renders and cleans up a chart-local volume pane', async ({ page }) => {
   await expect(volume).toHaveCount(0)
 })
 
+test('organizes categories, preserves venue identity, opens instruments, and restores after reload', async ({ page }) => {
+  await page.route('**/api/status', (route) => route.fulfill({ json: [
+    { venue: 'binance', marketType: 'spot', status: 'available' },
+    { venue: 'okx', marketType: 'spot', status: 'available' },
+  ] }))
+  await page.route('**/api/markets?*', async (route) => {
+    const venue = new URL(route.request().url()).searchParams.get('venue')
+    await route.fulfill({ json: venue === 'okx' ? [{
+      id: { venue: 'okx', marketType: 'spot', symbol: 'BTC-USDT' },
+      displayName: 'BTC/USDT',
+      capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
+    }] : [
+      { id: { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' }, displayName: 'BTC/USDT', capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true } },
+      { id: { venue: 'binance', marketType: 'spot', symbol: 'ETHUSDT' }, displayName: 'ETH/USDT', capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true } },
+    ] })
+  })
+  await page.route('**/api/history?*', async (route) => {
+    const timeframe = new URL(route.request().url()).searchParams.get('timeframe') as Parameters<typeof createFixture>[0]
+    await route.fulfill({ json: createFixture(timeframe) })
+  })
+  await page.goto('/')
+  const categoryPanel = page.locator('.category-manager')
+  await categoryPanel.locator('summary').click()
+  await expect(categoryPanel.getByText('No categories yet.', { exact: false })).toBeVisible()
+  await categoryPanel.getByLabel('New category name').fill('Core')
+  await categoryPanel.getByRole('button', { name: 'Create category' }).click()
+  await categoryPanel.getByLabel('New category name').fill('Watch')
+  await categoryPanel.getByRole('button', { name: 'Create category' }).click()
+  await expect(categoryPanel.getByLabel('Selected category')).toHaveValue(/.+/)
+
+  await page.getByLabel('Data source').selectOption('binance')
+  await expect(page.getByLabel('Binance Spot instrument')).toHaveValue('binance:spot:BTCUSDT')
+  await categoryPanel.getByLabel('Search instruments').fill('BTC')
+  await categoryPanel.getByRole('button', { name: 'Add binance BTCUSDT to Watch' }).click()
+  await categoryPanel.getByRole('button', { name: 'Move category Watch up' }).click()
+  await categoryPanel.getByLabel('Selected category').selectOption({ label: 'Core' })
+  await categoryPanel.getByLabel('Search instruments').fill('BTC')
+  await categoryPanel.getByRole('button', { name: 'Add binance BTCUSDT to Core' }).click()
+  await categoryPanel.getByLabel('Search instruments').fill('ETH')
+  await categoryPanel.getByRole('button', { name: 'Add binance ETHUSDT to Core' }).click()
+  await categoryPanel.getByLabel('Rename category').fill('Main')
+  await categoryPanel.getByRole('button', { name: 'Rename', exact: true }).click()
+  await categoryPanel.getByRole('button', { name: 'Move ETHUSDT up' }).click()
+  await categoryPanel.getByRole('button', { name: 'Remove binance BTCUSDT from Main' }).click()
+  await expect(categoryPanel.locator('.category-manager__members li')).toHaveCount(1)
+
+  await categoryPanel.getByLabel('Selected category').selectOption({ label: 'Watch' })
+  await page.getByLabel('Data source').selectOption('okx')
+  await expect(page.getByLabel('OKX Spot instrument')).toHaveValue('okx:spot:BTC-USDT')
+  await categoryPanel.getByLabel('Search instruments').fill('BTC')
+  await categoryPanel.getByRole('button', { name: 'Add okx BTC-USDT to Watch' }).click()
+  await page.mouse.move(8, 8)
+  await page.getByLabel('Data source').selectOption('binance')
+  await expect(page.getByLabel('Binance Spot instrument')).toHaveValue('binance:spot:BTCUSDT')
+  await categoryPanel.locator('.category-manager__members li').filter({ hasText: 'okx' }).getByRole('button', { name: 'Open' }).click()
+  await expect(page.getByLabel('OKX Spot instrument')).toHaveValue('okx:spot:BTC-USDT')
+
+  await categoryPanel.getByLabel('Selected category').selectOption({ label: 'Main' })
+  await categoryPanel.getByLabel('New category name').fill('Temporary')
+  await categoryPanel.getByRole('button', { name: 'Create category' }).click()
+  await categoryPanel.getByRole('button', { name: 'Delete category Temporary' }).click()
+  await expect(categoryPanel.getByLabel('Selected category').locator('option')).toHaveCount(2)
+
+  const watchId = await categoryPanel.getByLabel('Selected category').locator('option', { hasText: 'Watch' }).getAttribute('value')
+  await page.reload()
+  await categoryPanel.locator('summary').click()
+  await expect(categoryPanel.getByLabel('Selected category')).toHaveValue(watchId!)
+  await expect(categoryPanel.locator('.category-manager__members li')).toHaveCount(2)
+  await expect(categoryPanel.locator('.category-manager__members')).toContainText('BTCUSDT · binance spot')
+  await expect(categoryPanel.locator('.category-manager__members')).toContainText('BTC-USDT · okx spot')
+  await categoryPanel.getByLabel('Selected category').selectOption({ label: 'Main' })
+  await expect(categoryPanel.locator('.category-manager__members')).toContainText('ETHUSDT')
+  await expect(categoryPanel.locator('.category-manager__members')).not.toContainText('BTCUSDT')
+})
+
 test('places, drags, locks, hides, deletes, and undoes a trend line', async ({ page }) => {
   await page.goto('/')
   const panel = page.getByTestId('chart-panel').nth(0)
