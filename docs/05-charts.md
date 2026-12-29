@@ -12,9 +12,13 @@ Each chart stores its indicators, parameters, colors, visibility, and placement.
 
 ## Drawings
 
-The drawing layer supports trend lines, horizontal and vertical lines, rays, parallel channels, rectangles, ellipses, polylines, arrows, and text annotations. Each drawing has a stable ID, market-time and price anchors, color/line style, visibility, and lock state; text annotations also store plain text. Anchors are stored in chart data coordinates while a Lightweight Charts series primitive projects them to pixels. Polylines finish with Enter and incomplete placements cancel with Escape. Placement, anchor dragging, selection, lock, hide, delete, and undo are supported in memory per chart; drawings do not persist across reloads.
+The drawing layer supports trend lines, horizontal and vertical lines, rays, parallel channels, rectangles, ellipses, polylines, arrows, text annotations, Fibonacci retracements and extensions, long and short position ranges, and price and time measurements. Each drawing has a stable ID, market-time and price anchors, color/line style, visibility, and lock state; text annotations also store plain text and Fibonacci tools store their configured ratios. Anchors are stored in chart data coordinates while a Lightweight Charts series primitive projects them to pixels. Polylines finish with Enter and incomplete placements cancel with Escape. Placement, anchor dragging, selection, lock, hide, delete, and undo are supported in memory per chart; drawings do not persist across reloads.
 
-Later drawing tools include Fibonacci tools, buy and sell ranges, and time or price measurements. Evaluate Pitchfork and Gann in a later expansion.
+Fibonacci retracement defaults to ratios 0, 0.236, 0.382, 0.5, 0.618, 0.786, and 1. For anchor prices p0 and p1, a level r is `p0 + (p1 - p0) * r`. Extension uses impulse start p0, impulse end p1, and pullback p2, with level price `p2 + (p1 - p0) * r`; its defaults are 0.618, 1, 1.618, and 2.618. Ratios can be edited per drawing.
+
+Position tools use entry, stop, and target anchors. Long positions require stop below entry and target above entry; short positions require stop above entry and target below entry. They show absolute price risk and reward, each as a percentage of entry, and the reward/risk ratio. They do not calculate order size, fees, or monetary profit/loss. Price measurements show signed delta, absolute price distance, and percentage relative to the first price (omitted when that price is zero). Time measurements show absolute elapsed days, hours, minutes, and seconds, even if anchors are reversed.
+
+Evaluate Pitchfork and Gann in a later expansion.
 
 Support selection, anchor dragging, color editing, locking, hiding, deletion, and undo. Share drawings by instrument by default, with a toggle for chart-specific drawings. Never share between venues that happen to use the same pair name.
 

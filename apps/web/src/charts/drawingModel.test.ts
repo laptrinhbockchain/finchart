@@ -57,6 +57,32 @@ describe('drawing model', () => {
     expect(history.updateAnchor('drawing-1', 0, { time: 12, price: 103 })).toBe(true)
     expect(history.drawings[0]?.anchors).toEqual([{ time: 12, price: 103 }, { time: 20, price: 110 }, { time: 12, price: 123 }])
   })
+
+  it('validates financial drawing anchors, levels, and position direction', () => {
+    expect(isValidDrawing(drawing({ type: 'fib-retracement', anchors: [{ time: 10, price: 100 }, { time: 20, price: 200 }], levels: [0, 0.5, 1] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'fib-retracement', anchors: [{ time: 10, price: 100 }, { time: 20, price: 200 }], levels: [0.5, 0.5] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'fib-extension', anchors: [{ time: 10, price: 100 }, { time: 20, price: 100 }, { time: 30, price: 150 }], levels: [1.618] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'long-position', anchors: [{ time: 10, price: 100 }, { time: 20, price: 90 }, { time: 30, price: 120 }] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'long-position', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 30, price: 120 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'short-position', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 30, price: 80 }] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'time-measure', anchors: [{ time: 10, price: 100 }, { time: 10, price: 110 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'price-measure', anchors: [{ time: 10, price: 100 }, { time: 20, price: 100 }] }))).toBe(false)
+  })
+
+  it('copies and undoes Fibonacci level edits and protects them when locked', () => {
+    const history = new DrawingHistory()
+    const fib = drawing({ type: 'fib-retracement', anchors: [{ time: 10, price: 100 }, { time: 20, price: 200 }], levels: [0, 0.5, 1] })
+    expect(history.add(fib)).toBe(true)
+    const levels = [0.25, 0.75]
+    expect(history.update('drawing-1', { levels })).toBe(true)
+    levels[0] = 0.9
+    expect(history.drawings[0]?.levels).toEqual([0.25, 0.75])
+    expect(history.update('drawing-1', { locked: true })).toBe(true)
+    expect(history.update('drawing-1', { levels: [0.5] })).toBe(false)
+    expect(history.undo()).toBe(true)
+    expect(history.drawings[0]?.locked).toBe(false)
+    expect(history.drawings[0]?.levels).toEqual([0.25, 0.75])
+  })
 })
 
 describe('drawing geometry', () => {

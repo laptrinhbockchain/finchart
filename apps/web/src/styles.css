@@ -186,6 +186,8 @@ button, select { font: inherit; }
 .chart-drawing { padding: 5px; border-radius: 5px; }
 .chart-drawing--selected { background: #17243a; }
 .chart-drawing input[type="color"] { width: 25px; height: 22px; padding: 1px; }
+.chart-drawing input[type="text"] { width: 140px; padding: 4px 6px; font-size: 11px; }
+.chart-drawing__summary { flex-basis: 100%; color: #aab8d0; font-size: 10px; }
 
 .chart-indicators { display: grid; gap: 7px; padding: 8px 10px; border-top: 1px solid #202d43; }
 .chart-indicators__add, .chart-indicator { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }

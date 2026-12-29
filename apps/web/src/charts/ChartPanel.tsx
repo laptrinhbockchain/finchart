@@ -17,7 +17,22 @@ import { TIMEFRAMES, type Timeframe } from './timeframes'
 import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, type IndicatorKind, chartTimeOffset } from './indicatorAdapter'
 import { DrawingPrimitive } from './drawingPrimitive'
 import { hitTestDrawing } from './drawingGeometry'
-import { DrawingHistory, requiredAnchorCount, type ChartDrawing, type DrawingAnchor, type DrawingType } from './drawingModel'
+import {
+  DEFAULT_EXTENSION_LEVELS,
+  DEFAULT_RETRACEMENT_LEVELS,
+  DrawingHistory,
+  requiredAnchorCount,
+  type ChartDrawing,
+  type DrawingAnchor,
+  type DrawingType,
+} from './drawingModel'
+import {
+  calculateFibonacciExtension,
+  calculateFibonacciRetracement,
+  calculatePositionRange,
+  calculatePriceMeasurement,
+  calculateTimeMeasurement,
+} from './drawingCalculations'
 
 type DrawingTool = 'select' | DrawingType
 type DrawingDrag = { drawingId: string; anchorIndex: number; pointerId: number }
@@ -34,10 +49,56 @@ const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
   polyline: 'Polyline',
   arrow: 'Arrow',
   text: 'Text',
+  'fib-retracement': 'Fibonacci retracement',
+  'fib-extension': 'Fibonacci extension',
+  'long-position': 'Long position',
+  'short-position': 'Short position',
+  'price-measure': 'Price measurement',
+  'time-measure': 'Time measurement',
 }
 
 function requiredAnchorCountForTool(tool: DrawingTool): number {
   return tool === 'select' ? 0 : requiredAnchorCount(tool)
+}
+
+function formatValue(value: number): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(value)
+}
+
+function formatPercent(value: number | null): string {
+  return value === null ? 'n/a' : `${value.toFixed(2)}%`
+}
+
+function drawingSummary(drawing: ChartDrawing): string {
+  if (drawing.type === 'fib-retracement' || drawing.type === 'fib-extension') {
+    const levels = drawing.type === 'fib-retracement'
+      ? calculateFibonacciRetracement(drawing.anchors, drawing.levels ?? [])
+      : calculateFibonacciExtension(drawing.anchors, drawing.levels ?? [])
+    return levels?.map((level) => `${formatValue(level.ratio * 100)}%: ${formatValue(level.price)} price`).join(' · ') ?? 'Invalid levels'
+  }
+  if (drawing.type === 'long-position' || drawing.type === 'short-position') {
+    const [entry, stop, target] = drawing.anchors
+    const position = entry && stop && target ? calculatePositionRange(drawing.type === 'long-position' ? 'long' : 'short', entry.price, stop.price, target.price) : null
+    return position ? `Risk ${formatValue(position.risk)} price (${formatPercent(position.riskPercent)}) · Reward ${formatValue(position.reward)} price (${formatPercent(position.rewardPercent)}) · R/R ${formatValue(position.rewardRisk)}` : 'Invalid position range'
+  }
+  if (drawing.type === 'price-measure') {
+    const [first, second] = drawing.anchors
+    const measurement = first && second ? calculatePriceMeasurement(first.price, second.price) : null
+    return measurement ? `Price Δ ${formatValue(measurement.delta)} · Distance ${formatValue(measurement.distance)} price · ${formatPercent(measurement.percent)}` : 'Invalid price measurement'
+  }
+  if (drawing.type === 'time-measure') {
+    const [first, second] = drawing.anchors
+    const measurement = first && second ? calculateTimeMeasurement(first.time, second.time) : null
+    return measurement ? `Elapsed ${measurement.label}` : 'Invalid time measurement'
+  }
+  return ''
+}
+
+function parseLevels(value: string): number[] | null {
+  const parts = value.split(',').map((part) => part.trim())
+  if (parts.length === 0 || parts.some((part) => part === '')) return null
+  const levels = parts.map(Number)
+  return levels.every(Number.isFinite) && new Set(levels).size === levels.length ? levels : null
 }
 
 type ChartPanelProps = {
@@ -100,6 +161,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
+  const [levelDrafts, setLevelDrafts] = useState<Record<string, string>>({})
   timeframeRef.current = timeframe
   calendarRef.current = calendar
   candlesRef.current = candles ?? SAMPLE_CANDLES[timeframe]
@@ -328,7 +390,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     return bounds ? { x: event.clientX - bounds.left, y: event.clientY - bounds.top } : null
   }
 
-  function createDrawing(type: DrawingType, anchors: DrawingAnchor[], text?: string) {
+  function createDrawing(type: DrawingType, anchors: DrawingAnchor[], options: { text?: string } = {}) {
     const next: ChartDrawing = {
       id: `${id}-drawing-${nextDrawingId.current++}`,
       type,
@@ -336,7 +398,9 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       style: { color: '#f3ba57', lineWidth: 2 },
       visible: true,
       locked: false,
-      ...(text ? { text } : {}),
+      ...(options.text ? { text: options.text } : {}),
+      ...(type === 'fib-retracement' ? { levels: [...DEFAULT_RETRACEMENT_LEVELS] } : {}),
+      ...(type === 'fib-extension' ? { levels: [...DEFAULT_EXTENSION_LEVELS] } : {}),
     }
     if (drawingHistoryRef.current.add(next)) {
       setSelectedDrawingId(next.id)
@@ -363,7 +427,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
         return
       }
       if (drawingTool === 'text') {
-        createDrawing('text', [anchor], 'Text')
+        createDrawing('text', [anchor], { text: 'Text' })
         return
       }
       if (pendingDrawingAnchors.length + 1 < requiredAnchorCountForTool(drawingTool)) {
@@ -415,8 +479,20 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     }
   }
 
-  function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text'>>) {
-    if (drawingHistoryRef.current.update(drawingId, patch)) refreshDrawings()
+  function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text' | 'levels'>>): boolean {
+    if (!drawingHistoryRef.current.update(drawingId, patch)) return false
+    refreshDrawings()
+    return true
+  }
+
+  function applyDrawingLevels(drawingId: string) {
+    const levels = parseLevels(levelDrafts[drawingId] ?? '')
+    if (!levels || !updateDrawing(drawingId, { levels })) return
+    setLevelDrafts((current) => {
+      const next = { ...current }
+      delete next[drawingId]
+      return next
+    })
   }
 
   function undoDrawing() {
@@ -522,9 +598,14 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       {drawings.length > 0 && <div className="chart-drawings" data-testid={`chart-${index}-drawings`}>
         {drawings.map((drawing, drawingIndex) => {
           const label = `${DRAWING_TOOL_LABELS[drawing.type]} ${drawingIndex + 1}`
-          return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible} data-text={drawing.text}>
+          return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible} data-text={drawing.text} data-levels={drawing.levels?.join(',')}>
             <button type="button" aria-label={`Select Chart ${index} ${label}`} onClick={() => setSelectedDrawingId(drawing.id)}>{label}</button>
             {drawing.type === 'text' && <label><span>Text</span><input aria-label={`Chart ${index} Text annotation ${drawingIndex + 1} content`} type="text" value={drawing.text ?? ''} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { text: event.target.value })} /></label>}
+            {(drawing.type === 'fib-retracement' || drawing.type === 'fib-extension') && <>
+              <label><span>Levels</span><input aria-label={`Chart ${index} ${label} levels`} type="text" value={levelDrafts[drawing.id] ?? drawing.levels?.join(', ') ?? ''} disabled={drawing.locked} onChange={(event) => setLevelDrafts((current) => ({ ...current, [drawing.id]: event.target.value }))} /></label>
+              <button type="button" aria-label={`Apply Chart ${index} ${label} levels`} disabled={drawing.locked || !parseLevels(levelDrafts[drawing.id] ?? drawing.levels?.join(', ') ?? '')} onClick={() => applyDrawingLevels(drawing.id)}>Apply levels</button>
+            </>}
+            {drawing.type.endsWith('position') || drawing.type.endsWith('measure') || drawing.type.startsWith('fib-') ? <span className="chart-drawing__summary" data-testid={`drawing-summary-${drawing.id}`} role="status">{drawingSummary(drawing)}</span> : null}
             <label><span>Color</span><input aria-label={`Chart ${index} ${label} color`} type="color" value={drawing.style.color} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { style: { ...drawing.style, color: event.target.value } })} /></label>
             <button type="button" aria-label={`${drawing.locked ? 'Unlock' : 'Lock'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { locked: !drawing.locked })}>{drawing.locked ? 'Unlock' : 'Lock'}</button>
             <button type="button" aria-label={`${drawing.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { visible: !drawing.visible })}>{drawing.visible ? 'Hide' : 'Show'}</button>

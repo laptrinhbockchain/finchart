@@ -1,4 +1,6 @@
-export const DRAWING_TYPES = ['trend-line', 'horizontal-line', 'vertical-line', 'ray', 'parallel-channel', 'rectangle', 'ellipse', 'polyline', 'arrow', 'text'] as const
+export const DEFAULT_RETRACEMENT_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const
+export const DEFAULT_EXTENSION_LEVELS = [0.618, 1, 1.618, 2.618] as const
+export const DRAWING_TYPES = ['trend-line', 'horizontal-line', 'vertical-line', 'ray', 'parallel-channel', 'rectangle', 'ellipse', 'polyline', 'arrow', 'text', 'fib-retracement', 'fib-extension', 'long-position', 'short-position', 'price-measure', 'time-measure'] as const
 export type DrawingType = typeof DRAWING_TYPES[number]
 
 export type DrawingAnchor = { time: number; price: number }
@@ -12,11 +14,12 @@ export type ChartDrawing = {
   visible: boolean
   locked: boolean
   text?: string
+  levels?: number[]
 }
 
 export function requiredAnchorCount(type: DrawingType): number {
   if (type === 'horizontal-line' || type === 'vertical-line' || type === 'text') return 1
-  if (type === 'parallel-channel') return 3
+  if (type === 'parallel-channel' || type === 'fib-extension' || type === 'long-position' || type === 'short-position') return 3
   return 2
 }
 
@@ -27,6 +30,20 @@ export function isValidDrawing(drawing: ChartDrawing): boolean {
   if (!drawing.anchors.every((anchor) => Number.isFinite(anchor.time) && Number.isFinite(anchor.price))) return false
   if (!Number.isFinite(drawing.style.lineWidth) || drawing.style.lineWidth < 1 || !drawing.style.color) return false
   if (drawing.type === 'text' && !drawing.text?.trim()) return false
+  if (drawing.type === 'fib-retracement' || drawing.type === 'fib-extension') {
+    const levels = drawing.levels
+    if (!levels?.length || !levels.every(Number.isFinite) || new Set(levels).size !== levels.length) return false
+    if (drawing.anchors[0]?.price === drawing.anchors[1]?.price) return false
+  }
+  if (drawing.type === 'long-position' || drawing.type === 'short-position') {
+    const [entry, stop, target] = drawing.anchors
+    if (!entry || !stop || !target || entry.price === stop.price || entry.price === target.price || (entry.time === stop.time && entry.time === target.time)) return false
+    if (drawing.type === 'long-position' ? !(stop.price < entry.price && target.price > entry.price) : !(stop.price > entry.price && target.price < entry.price)) return false
+  }
+  if (drawing.type === 'time-measure') {
+    if (drawing.anchors[0]?.time === drawing.anchors[1]?.time) return false
+  }
+  if (drawing.type === 'price-measure' && drawing.anchors[0]?.price === drawing.anchors[1]?.price) return false
   if (drawing.type === 'parallel-channel') {
     const [first, second, width] = drawing.anchors
     if (!first || !second || !width || (first.time === second.time && first.price === second.price)) return false
@@ -50,6 +67,7 @@ function cloneDrawings(drawings: readonly ChartDrawing[]): ChartDrawing[] {
     ...drawing,
     anchors: drawing.anchors.map((anchor) => ({ ...anchor })),
     style: { ...drawing.style },
+    ...(drawing.levels ? { levels: [...drawing.levels] } : {}),
   }))
 }
 
@@ -72,11 +90,11 @@ export class DrawingHistory {
     return true
   }
 
-  update(id: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked'>>): boolean {
+  update(id: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text' | 'levels'>>): boolean {
     const existing = this.current.find((drawing) => drawing.id === id)
     if (!existing) return false
-    if (existing.locked && ('anchors' in patch || 'style' in patch || 'text' in patch)) return false
-    const updated = { ...existing, ...patch, anchors: patch.anchors?.map((anchor) => ({ ...anchor })) ?? existing.anchors, style: patch.style ? { ...patch.style } : existing.style }
+    if (existing.locked && ('anchors' in patch || 'style' in patch || 'text' in patch || 'levels' in patch)) return false
+    const updated = { ...existing, ...patch, anchors: patch.anchors?.map((anchor) => ({ ...anchor })) ?? existing.anchors, style: patch.style ? { ...patch.style } : existing.style, levels: patch.levels ? [...patch.levels] : existing.levels }
     if (!isValidDrawing(updated)) return false
     this.save()
     this.current = this.current.map((drawing) => drawing.id === id ? updated : drawing)

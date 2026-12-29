@@ -9,6 +9,15 @@ import type {
 } from 'lightweight-charts'
 import type { ChartDrawing, DrawingAnchor } from './drawingModel'
 import { arrowHeadPoints, parallelChannelPoints, rayEndpoint, type Point } from './drawingGeometry'
+import { calculateFibonacciExtension, calculateFibonacciRetracement, calculatePositionRange, calculatePriceMeasurement, calculateTimeMeasurement } from './drawingCalculations'
+
+function formatValue(value: number): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(value)
+}
+
+function formatPercent(value: number | null): string {
+  return value === null ? 'n/a' : `${value.toFixed(2)}%`
+}
 
 function chartOffset(calendar: 'UTC' | 'Asia/Ho_Chi_Minh'): number {
   return calendar === 'Asia/Ho_Chi_Minh' ? 7 * 3600 : 0
@@ -34,6 +43,73 @@ class DrawingPaneRenderer implements IPrimitivePaneRenderer {
           context.font = '12px sans-serif'
           context.textBaseline = 'bottom'
           context.fillText(drawing.text ?? '', first.x, first.y)
+        } else if (drawing.type === 'fib-retracement' || drawing.type === 'fib-extension') {
+          const levels = drawing.type === 'fib-retracement'
+            ? calculateFibonacciRetracement(drawing.anchors, drawing.levels ?? [])
+            : calculateFibonacciExtension(drawing.anchors, drawing.levels ?? [])
+          const levelStart = drawing.type === 'fib-extension' ? points[2] : first
+          if (levels && levelStart) {
+            context.font = '10px sans-serif'
+            context.textBaseline = 'middle'
+            for (const level of levels) {
+              const projected = this.primitive.project({ time: drawing.anchors[0]!.time, price: level.price })
+              if (!projected) continue
+              const lineEnd = drawing.type === 'fib-extension' ? mediaSize.width - 4 : points[1]?.x ?? mediaSize.width
+              context.beginPath()
+              context.moveTo(levelStart.x, projected.y)
+              context.lineTo(lineEnd, projected.y)
+              context.stroke()
+              context.fillText(`${formatValue(level.ratio * 100)}% · ${formatValue(level.price)} price`, Math.max(levelStart.x, lineEnd - 128), projected.y - 7)
+            }
+          }
+        } else if (drawing.type === 'long-position' || drawing.type === 'short-position') {
+          const [entry, stop, target] = drawing.anchors
+          const position = entry && stop && target
+            ? calculatePositionRange(drawing.type === 'long-position' ? 'long' : 'short', entry.price, stop.price, target.price)
+            : null
+          const projected = points.every((item): item is Point => item !== null) ? points as Point[] : null
+          if (position && projected && entry && stop && target) {
+            const startX = Math.min(projected[0]!.x, projected[1]!.x, projected[2]!.x)
+            const endX = Math.max(projected[0]!.x, projected[1]!.x, projected[2]!.x)
+            const width = Math.max(8, endX - startX)
+            const entryY = projected[0]!.y
+            const stopY = projected[1]!.y
+            const targetY = projected[2]!.y
+            const riskTop = Math.min(entryY, stopY)
+            const riskHeight = Math.abs(entryY - stopY)
+            const rewardTop = Math.min(entryY, targetY)
+            const rewardHeight = Math.abs(entryY - targetY)
+            context.fillStyle = 'rgba(228, 92, 108, 0.18)'
+            context.fillRect(startX, riskTop, width, riskHeight)
+            context.fillStyle = 'rgba(27, 155, 114, 0.18)'
+            context.fillRect(startX, rewardTop, width, rewardHeight)
+            context.strokeRect(startX, riskTop, width, riskHeight)
+            context.strokeRect(startX, rewardTop, width, rewardHeight)
+            context.font = '10px sans-serif'
+            context.textBaseline = 'top'
+            context.fillStyle = drawing.style.color
+            context.fillText(`Risk ${formatValue(position.risk)} price (${formatPercent(position.riskPercent)})`, startX + 4, riskTop + 3)
+            context.fillText(`Reward ${formatValue(position.reward)} price (${formatPercent(position.rewardPercent)}) · R/R ${formatValue(position.rewardRisk)}`, startX + 4, rewardTop + 3)
+          }
+        } else if (drawing.type === 'price-measure' || drawing.type === 'time-measure') {
+          const second = points[1]
+          const firstAnchor = drawing.anchors[0]
+          const secondAnchor = drawing.anchors[1]
+          if (second && firstAnchor && secondAnchor) {
+            context.beginPath()
+            context.moveTo(first.x, first.y)
+            context.lineTo(second.x, second.y)
+            context.stroke()
+            context.font = '10px sans-serif'
+            context.textBaseline = 'top'
+            const measurement = drawing.type === 'price-measure'
+              ? calculatePriceMeasurement(firstAnchor.price, secondAnchor.price)
+              : calculateTimeMeasurement(firstAnchor.time, secondAnchor.time)
+            const label = drawing.type === 'price-measure' && measurement && 'delta' in measurement
+              ? `Price Δ ${formatValue(measurement.delta)} · Distance ${formatValue(measurement.distance)} price · ${formatPercent(measurement.percent)}`
+              : measurement && 'label' in measurement ? `Elapsed ${measurement.label}` : null
+            if (label) context.fillText(label, second.x + 5, second.y + 5)
+          }
         } else if (drawing.type === 'horizontal-line') {
           context.beginPath()
           context.moveTo(0, first.y)

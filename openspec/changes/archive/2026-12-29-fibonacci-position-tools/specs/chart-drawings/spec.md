@@ -1,0 +1,138 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Serializable drawing anchors
+Each drawing MUST have a stable ID, a supported type, the anchors and tool parameters required by that type, style, visibility, and lock state. Stored anchors MUST use market timestamps and prices rather than screen pixels.
+
+#### Scenario: Serialize a drawing
+- **WHEN** a user creates a drawing and serializes its model
+- **THEN** its ID, type, anchors, style, visibility, and lock state are represented without chart pixel coordinates
+- **AND** text annotations include their text content
+- **AND** Fibonacci drawings include their configured levels
+
+### Requirement: Create and render core line tools
+The chart workspace MUST support trend lines, horizontal lines, vertical lines, rays, parallel channels, rectangles, ellipses, polylines, arrows, text annotations, Fibonacci retracements and extensions, long and short position ranges, and price and time measurements whose rendered positions follow their stored anchors.
+
+#### Scenario: Place a two-anchor line or ray
+- **WHEN** the user selects a trend line or ray and completes its two anchor placements
+- **THEN** the chart renders the selected tool through those time/price coordinates
+
+#### Scenario: Place a rectangle, ellipse, or arrow
+- **WHEN** the user selects one of these tools and places its two anchors
+- **THEN** the chart renders that drawing through the selected time/price coordinates
+
+#### Scenario: Place a parallel channel
+- **WHEN** the user selects a parallel channel and places its baseline endpoints and width anchor
+- **THEN** the chart renders two parallel edges using the baseline and offset
+
+#### Scenario: Place a horizontal or vertical line
+- **WHEN** the user selects a horizontal or vertical line and places its anchor
+- **THEN** the chart renders the line at that anchor's price or time respectively
+
+#### Scenario: Place a text annotation
+- **WHEN** the user selects the text tool and places its anchor
+- **THEN** the chart renders the entered text at the selected time and price
+
+#### Scenario: Place a Fibonacci retracement
+- **WHEN** the user places two price anchors and configures retracement levels
+- **THEN** the chart renders each level at the configured interpolation between those anchor prices
+
+#### Scenario: Place a Fibonacci extension
+- **WHEN** the user places an impulse start, impulse end, and pullback anchor
+- **THEN** the chart renders each configured extension from the pullback price using the impulse price distance
+
+#### Scenario: Place a position range
+- **WHEN** the user places entry, stop, and target anchors for a long or short position
+- **THEN** the chart renders the risk and reward regions and displays their price distances and reward/risk ratio
+
+#### Scenario: Place a price measurement
+- **WHEN** the user places two price anchors
+- **THEN** the chart displays the signed price difference, absolute distance, and percentage relative to the first price
+
+#### Scenario: Place a time measurement
+- **WHEN** the user places two time anchors
+- **THEN** the chart displays the absolute elapsed time in readable units regardless of anchor order
+
+#### Scenario: Cancel partial placement
+- **WHEN** the user cancels a tool after placing only its first required anchor
+- **THEN** no drawing is added and no drawing input handler remains active
+
+#### Scenario: Change the chart view
+- **WHEN** the user pans, zooms, resizes, or changes timeframe
+- **THEN** each drawing remains aligned to its stored time and price anchors
+
+### Requirement: Select and edit drawings
+Users MUST be able to select a drawing, drag its anchors, change its color, lock or unlock it, hide or show it, delete it, and edit tool-specific parameters. Anchor edits MUST preserve tool-specific geometry constraints.
+
+#### Scenario: Drag an unlocked anchor
+- **WHEN** the user drags an anchor of a selected unlocked drawing
+- **THEN** the drawing's stored anchor changes to the time and price under the pointer
+- **AND** the gesture does not pan the chart
+
+#### Scenario: Attempt to edit a locked drawing
+- **WHEN** the user drags an anchor of a locked drawing
+- **THEN** the stored anchors remain unchanged
+
+#### Scenario: Select a shape body
+- **WHEN** the user clicks the visible body or boundary of a drawing
+- **THEN** the drawing becomes selected and the chart does not pan
+
+#### Scenario: Edit text content
+- **WHEN** the user changes the text of an unlocked text annotation
+- **THEN** the annotation renders the updated content at its stored anchor
+
+#### Scenario: Edit Fibonacci levels
+- **WHEN** the user changes the configured levels of an unlocked Fibonacci drawing
+- **THEN** the chart renders the updated levels without changing its anchors
+
+#### Scenario: Hide and delete a drawing
+- **WHEN** the user hides or deletes a drawing
+- **THEN** the hidden or deleted drawing is not rendered
+- **AND** hiding preserves the drawing so it can be shown again
+
+### Requirement: Validate shape geometry
+The drawing workspace MUST reject non-finite anchors, invalid tool parameters, and degenerate drawings before adding them to a chart.
+
+#### Scenario: Reject a zero-size shape
+- **WHEN** the user attempts to finish a rectangle, ellipse, arrow, or parallel channel whose defining points collapse to zero size
+- **THEN** no invalid drawing is added
+
+#### Scenario: Reject invalid polyline points
+- **WHEN** a polyline contains fewer than two distinct finite points at completion
+- **THEN** no invalid drawing is added
+
+#### Scenario: Reject invalid Fibonacci or position parameters
+- **WHEN** configured levels are non-finite, a position has zero risk, or long/short anchors contradict their direction
+- **THEN** no invalid drawing or non-finite calculation is rendered
+
+## ADDED Requirements
+
+### Requirement: Calculate Fibonacci levels
+Fibonacci retracement and extension tools MUST render finite prices from their anchors and configured numeric levels.
+
+#### Scenario: Calculate retracement prices
+- **WHEN** anchors have prices 100 and 200 with levels 0, 0.5, and 1
+- **THEN** the rendered level prices are 100, 150, and 200
+
+#### Scenario: Calculate extension prices
+- **WHEN** impulse prices are 100 and 200, the pullback price is 150, and levels are 0.5 and 1.5
+- **THEN** the rendered extension prices are 200 and 300
+
+### Requirement: Calculate long and short position ranges
+Position tools MUST validate entry, stop, and target ordering and report risk, reward, percentages, and reward/risk ratio in price units.
+
+#### Scenario: Calculate a long position
+- **WHEN** entry is 100, stop is 90, and target is 120
+- **THEN** risk is 10, reward is 20, risk is 10 percent, reward is 20 percent, and reward/risk is 2
+
+#### Scenario: Calculate a short position
+- **WHEN** entry is 100, stop is 110, and target is 80
+- **THEN** risk is 10, reward is 20, risk is 10 percent, reward is 20 percent, and reward/risk is 2
+
+### Requirement: Measure price and elapsed time
+Measurement tools MUST report finite price and elapsed-time differences with units and handle anchors placed in either order.
+
+#### Scenario: Measure reversed anchors
+- **WHEN** the first anchor is later in time and lower in price than the second anchor
+- **THEN** the price difference retains its sign and percentage basis while elapsed time is displayed as a non-negative duration
