@@ -165,6 +165,30 @@ describe('market data HTTP API', () => {
     expect(fallback.historyCalls()).toBe(0)
   })
 
+  it('exposes OKX status and never routes an OKX history failure to Binance', async () => {
+    let okxCalls = 0
+    const selected = mockProvider({
+      getHistory: async () => { okxCalls += 1; throw new MarketDataError('rate_limited', 'OKX detail', 429, 2000) },
+      getStatus: () => ({ venue: 'okx', marketType: 'spot', status: 'available' }),
+    }, okxBtc)
+    const fallback = mockProvider({}, btc)
+    const registry = new ProviderRegistry()
+    registry.register(selected)
+    registry.register(fallback)
+    const app = createServer({ registry })
+    runningApps.push(app)
+
+    expect((await app.inject('/api/status')).json()).toEqual([
+      { venue: 'okx', marketType: 'spot', status: 'available' },
+      { venue: 'binance', marketType: 'spot', status: 'available' },
+    ])
+    const response = await app.inject('/api/history?venue=okx&marketType=spot&symbol=BTC-USDT&timeframe=15m')
+    expect(response.statusCode).toBe(429)
+    expect(response.json().error).toMatchObject({ code: 'rate_limited', retryAfterMs: 2000 })
+    expect(okxCalls).toBe(1)
+    expect(fallback.historyCalls()).toBe(0)
+  })
+
   it('aborts an in-flight provider request when the HTTP client disconnects', async () => {
     let started = () => {}
     let aborted = () => {}

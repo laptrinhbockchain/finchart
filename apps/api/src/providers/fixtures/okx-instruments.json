@@ -1,0 +1,10 @@
+{
+  "code": "0",
+  "msg": "",
+  "data": [
+    { "instType": "SPOT", "instId": "BTC-USDT", "baseCcy": "BTC", "quoteCcy": "USDT", "state": "live" },
+    { "instType": "SPOT", "instId": "ETH-USDT", "baseCcy": "ETH", "quoteCcy": "USDT", "state": "live" },
+    { "instType": "SPOT", "instId": "OLD-USDT", "baseCcy": "OLD", "quoteCcy": "USDT", "state": "suspend" },
+    { "instType": "SWAP", "instId": "BTC-USDT-SWAP", "baseCcy": "BTC", "quoteCcy": "USDT", "state": "live" }
+  ]
+}

@@ -29,6 +29,8 @@ The API registers Binance Spot using public market-data endpoints; no API creden
 
 Binance instrument discovery uses `/api/v3/exchangeInfo`; history uses `/api/v3/klines` on `https://data-api.binance.vision` by default. Binance allows at most 1000 klines per request, so bounded ranges are paginated by open time and deduplicated. HTTP 403 is surfaced as a provider error; 418 and 429 preserve `Retry-After` as milliseconds in the service error. The adapter does not retry those responses or route them to another venue.
 
+OKX Spot discovery uses `GET /api/v5/public/instruments?instType=SPOT`. History uses `GET /api/v5/market/history-candles` on `https://www.okx.com`; pages contain at most 300 candles and arrive newest first, with `after` requesting older timestamps. OKX's Spot `vol` is base-currency volume and `confirm` marks whether a candle is closed. Daily, 3D, weekly, and monthly requests use OKX's UTC bar variants. The adapter validates OKX's application response code as well as HTTP status; `50011`, 418, and 429 are exposed as rate limits, and `Retry-After` is preserved when supplied. The provider does not retry a rate-limit response or route it to another venue.
+
 ## WebSocket API
 
 Connect to `ws://127.0.0.1:3001/api/stream` from an allowed origin. Send a subscribe message:
@@ -39,7 +41,7 @@ Connect to `ws://127.0.0.1:3001/api/stream` from an allowed origin. Send a subsc
 
 The service replies with a `subscribed` acknowledgement and correlated `candle` or `error` messages. Send `{"type":"unsubscribe","subscriptionId":"chart-1"}` to release that subscription. Disconnecting also releases subscriptions. Clients using the same market and timeframe share one upstream provider stream.
 
-In the workspace, use **Data source** to switch explicitly between Sample data and Binance Spot, then choose a listed Binance instrument. Each active timeframe loads its own history and subscribes to its own updates. Loading, live connection, disconnection, and provider errors appear beside the source selector. A Binance history or stream failure stays on Binance with an empty or last loaded Binance view; sample candles return only after the user selects Sample data. The provider reconnects with bounded backoff and attempts a REST backfill, but availability still depends on Binance public endpoint access and rate limits.
+In the workspace, use **Data source** to switch explicitly between Sample data, Binance Spot, and OKX Spot, then choose an instrument from that venue. Each active timeframe loads its own history and subscribes to its own updates. Loading, live connection, disconnection, and provider errors appear beside the source selector. A Binance or OKX history or stream failure stays on that venue and does not restore sample data or candles from another venue; sample candles return only after the user selects Sample data. Both adapters reconnect with bounded backoff and attempt a REST backfill. OKX's live streams use a text ping/pong heartbeat; OKX's native 3D UTC bars are aggregated from 1D UTC candles when their boundaries do not match the shared 2025-01-01 3D anchor. Availability still depends on public endpoint access and rate limits.
 
 ## Build and verification
 
