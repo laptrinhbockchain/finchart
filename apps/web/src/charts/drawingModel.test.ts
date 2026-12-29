@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hitTestDrawing, distanceToRay, distanceToSegment, rayEndpoint } from './drawingGeometry'
+import { arrowHeadPoints, hitTestDrawing, distanceToRay, distanceToSegment, parallelChannelPoints, rayEndpoint } from './drawingGeometry'
 import { DrawingHistory, isValidDrawing, type ChartDrawing } from './drawingModel'
 
 function drawing(overrides: Partial<ChartDrawing> = {}): ChartDrawing {
@@ -38,6 +38,25 @@ describe('drawing model', () => {
     expect(history.undo()).toBe(true)
     expect(history.drawings).toHaveLength(1)
   })
+
+  it('validates channel, area, text, and variable-length polyline anchors', () => {
+    expect(isValidDrawing(drawing({ type: 'parallel-channel', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 10, price: 120 }] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'parallel-channel', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 15, price: 105 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'rectangle', anchors: [{ time: 10, price: 100 }, { time: 10, price: 110 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'ellipse', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'ellipse', anchors: [{ time: 10, price: 100 }, { time: 20, price: 100 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'arrow', anchors: [{ time: 10, price: 100 }, { time: 10, price: 100 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'polyline', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 30, price: 105 }] }))).toBe(true)
+    expect(isValidDrawing(drawing({ type: 'text', anchors: [{ time: 10, price: 100 }] }))).toBe(false)
+    expect(isValidDrawing(drawing({ type: 'text', anchors: [{ time: 10, price: 100 }], text: 'Support' }))).toBe(true)
+  })
+
+  it('preserves the channel offset when moving its first baseline anchor', () => {
+    const history = new DrawingHistory()
+    history.add(drawing({ type: 'parallel-channel', anchors: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 10, price: 120 }] }))
+    expect(history.updateAnchor('drawing-1', 0, { time: 12, price: 103 })).toBe(true)
+    expect(history.drawings[0]?.anchors).toEqual([{ time: 12, price: 103 }, { time: 20, price: 110 }, { time: 12, price: 123 }])
+  })
 })
 
 describe('drawing geometry', () => {
@@ -56,5 +75,26 @@ describe('drawing geometry', () => {
     expect(hitTestDrawing([first, hidden], { x: 100, y: 100 }, project)).toEqual({ drawingId: 'drawing-1', anchorIndex: 0 })
     expect(hitTestDrawing([first], { x: 150, y: 105 }, project)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
     expect(hitTestDrawing([hidden], { x: 100, y: 100 }, project)).toBeNull()
+  })
+
+  it('projects channel edges and arrowheads and hits shape boundaries', () => {
+    expect(parallelChannelPoints([{ x: 1, y: 2 }, { x: 8, y: 4 }, { x: 2, y: 10 }])).toEqual([
+      { x: 1, y: 2 }, { x: 8, y: 4 }, { x: 2, y: 10 }, { x: 9, y: 12 },
+    ])
+    expect(arrowHeadPoints({ x: 0, y: 0 }, { x: 10, y: 0 })).toHaveLength(2)
+
+    const project = (anchor: { time: number; price: number }) => ({ x: anchor.time, y: anchor.price })
+    const rectangle = drawing({ type: 'rectangle', anchors: [{ time: 0, price: 0 }, { time: 20, price: 20 }] })
+    const ellipse = drawing({ type: 'ellipse', anchors: [{ time: 0, price: 0 }, { time: 20, price: 20 }] })
+    const polyline = drawing({ type: 'polyline', anchors: [{ time: 0, price: 0 }, { time: 10, price: 10 }, { time: 20, price: 0 }] })
+    const text = drawing({ type: 'text', anchors: [{ time: 2, price: 8 }], text: 'Note' })
+    const arrow = drawing({ type: 'arrow', anchors: [{ time: 0, price: 0 }, { time: 20, price: 0 }] })
+    const channel = drawing({ type: 'parallel-channel', anchors: [{ time: 0, price: 0 }, { time: 20, price: 0 }, { time: 0, price: 10 }] })
+    expect(hitTestDrawing([rectangle], { x: 20, y: 10 }, project)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
+    expect(hitTestDrawing([ellipse], { x: 20, y: 10 }, project)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
+    expect(hitTestDrawing([polyline], { x: 15, y: 5 }, project, 4)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
+    expect(hitTestDrawing([text], { x: 15, y: 1 }, project)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
+    expect(hitTestDrawing([arrow], { x: 10, y: 0 }, project, 2)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
+    expect(hitTestDrawing([channel], { x: 10, y: 10 }, project, 2)).toEqual({ drawingId: 'drawing-1', anchorIndex: null })
   })
 })

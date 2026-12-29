@@ -28,6 +28,12 @@ const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
   'horizontal-line': 'Horizontal line',
   'vertical-line': 'Vertical line',
   ray: 'Ray',
+  'parallel-channel': 'Parallel channel',
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  polyline: 'Polyline',
+  arrow: 'Arrow',
+  text: 'Text',
 }
 
 function requiredAnchorCountForTool(tool: DrawingTool): number {
@@ -91,7 +97,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   const [indicatorToAdd, setIndicatorToAdd] = useState<IndicatorKind>('sma')
   const [drawings, setDrawings] = useState<readonly ChartDrawing[]>([])
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('select')
-  const [pendingDrawingAnchor, setPendingDrawingAnchor] = useState<DrawingAnchor | null>(null)
+  const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
   timeframeRef.current = timeframe
@@ -234,15 +240,24 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      if (pendingDrawingAnchor) setDrawingStatus('Drawing canceled')
-      setPendingDrawingAnchor(null)
-      setDrawingTool('select')
-      drawingDragRef.current = null
+      if (event.key === 'Escape') {
+        if (pendingDrawingAnchors.length > 0) setDrawingStatus('Drawing canceled')
+        setPendingDrawingAnchors([])
+        setDrawingTool('select')
+        drawingDragRef.current = null
+      } else if (event.key === 'Enter' && drawingTool === 'polyline') {
+        if (pendingDrawingAnchors.length < 2) {
+          setDrawingStatus('Add at least two points to finish the polyline')
+          return
+        }
+        createDrawing('polyline', pendingDrawingAnchors)
+        setPendingDrawingAnchors([])
+        setDrawingTool('select')
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pendingDrawingAnchor])
+  }, [drawingTool, pendingDrawingAnchors])
 
   useEffect(() => {
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
@@ -313,7 +328,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     return bounds ? { x: event.clientX - bounds.left, y: event.clientY - bounds.top } : null
   }
 
-  function createDrawing(type: DrawingType, anchors: DrawingAnchor[]) {
+  function createDrawing(type: DrawingType, anchors: DrawingAnchor[], text?: string) {
     const next: ChartDrawing = {
       id: `${id}-drawing-${nextDrawingId.current++}`,
       type,
@@ -321,6 +336,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       style: { color: '#f3ba57', lineWidth: 2 },
       visible: true,
       locked: false,
+      ...(text ? { text } : {}),
     }
     if (drawingHistoryRef.current.add(next)) {
       setSelectedDrawingId(next.id)
@@ -337,27 +353,37 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       event.preventDefault()
       event.stopPropagation()
       event.currentTarget.setPointerCapture(event.pointerId)
+      if (drawingTool === 'polyline') {
+        setPendingDrawingAnchors((current) => [...current, anchor])
+        setDrawingStatus(`Polyline point ${pendingDrawingAnchors.length + 1}; press Enter to finish or Escape to cancel`)
+        return
+      }
       if (drawingTool === 'horizontal-line' || drawingTool === 'vertical-line') {
         createDrawing(drawingTool, [anchor])
         return
       }
-      if (!pendingDrawingAnchor) {
-        setPendingDrawingAnchor(anchor)
-        setDrawingStatus(`Place second anchor for ${DRAWING_TOOL_LABELS[drawingTool]}`)
+      if (drawingTool === 'text') {
+        createDrawing('text', [anchor], 'Text')
         return
       }
-      createDrawing(drawingTool, [pendingDrawingAnchor, anchor])
-      setPendingDrawingAnchor(null)
+      if (pendingDrawingAnchors.length + 1 < requiredAnchorCountForTool(drawingTool)) {
+        setPendingDrawingAnchors((current) => [...current, anchor])
+        setDrawingStatus(`Place anchor ${pendingDrawingAnchors.length + 2} of ${requiredAnchorCountForTool(drawingTool)} for ${DRAWING_TOOL_LABELS[drawingTool]}`)
+        return
+      }
+      createDrawing(drawingTool, [...pendingDrawingAnchors, anchor])
+      setPendingDrawingAnchors([])
       return
     }
 
     const hit = hitTestDrawing(drawings, point, (anchor) => drawingPrimitiveRef.current?.project(anchor) ?? null)
     setSelectedDrawingId(hit?.drawingId ?? null)
-    if (!hit || hit.anchorIndex === null) return
-    const drawing = drawings.find((item) => item.id === hit.drawingId)
-    if (!drawing || drawing.locked) return
+    if (!hit) return
     event.preventDefault()
     event.stopPropagation()
+    if (hit.anchorIndex === null) return
+    const drawing = drawings.find((item) => item.id === hit.drawingId)
+    if (!drawing || drawing.locked) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drawingDragRef.current = { drawingId: hit.drawingId, anchorIndex: hit.anchorIndex, pointerId: event.pointerId }
   }
@@ -371,7 +397,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       if (anchor && drawingHistoryRef.current.updateAnchor(drag.drawingId, drag.anchorIndex, anchor)) refreshDrawings('Anchor moved')
       return
     }
-    if (drawingTool !== 'select' && pendingDrawingAnchor) {
+    if (drawingTool !== 'select' && pendingDrawingAnchors.length > 0) {
       event.preventDefault()
       event.stopPropagation()
     }
@@ -389,7 +415,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
     }
   }
 
-  function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked'>>) {
+  function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text'>>) {
     if (drawingHistoryRef.current.update(drawingId, patch)) refreshDrawings()
   }
 
@@ -445,8 +471,8 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
           <select aria-label={`Chart ${index} drawing tool`} value={drawingTool} onChange={(event) => {
             const tool = event.target.value as DrawingTool
             setDrawingTool(tool)
-            setPendingDrawingAnchor(null)
-            setDrawingStatus(tool === 'select' ? '' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
+            setPendingDrawingAnchors([])
+            setDrawingStatus(tool === 'select' ? '' : tool === 'polyline' ? 'Add points; press Enter to finish or Escape to cancel' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
           }}>
             {Object.entries(DRAWING_TOOL_LABELS).map(([tool, label]) => <option key={tool} value={tool}>{label}</option>)}
           </select>
@@ -496,8 +522,9 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       {drawings.length > 0 && <div className="chart-drawings" data-testid={`chart-${index}-drawings`}>
         {drawings.map((drawing, drawingIndex) => {
           const label = `${DRAWING_TOOL_LABELS[drawing.type]} ${drawingIndex + 1}`
-          return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible}>
+          return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible} data-text={drawing.text}>
             <button type="button" aria-label={`Select Chart ${index} ${label}`} onClick={() => setSelectedDrawingId(drawing.id)}>{label}</button>
+            {drawing.type === 'text' && <label><span>Text</span><input aria-label={`Chart ${index} Text annotation ${drawingIndex + 1} content`} type="text" value={drawing.text ?? ''} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { text: event.target.value })} /></label>}
             <label><span>Color</span><input aria-label={`Chart ${index} ${label} color`} type="color" value={drawing.style.color} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { style: { ...drawing.style, color: event.target.value } })} /></label>
             <button type="button" aria-label={`${drawing.locked ? 'Unlock' : 'Lock'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { locked: !drawing.locked })}>{drawing.locked ? 'Unlock' : 'Lock'}</button>
             <button type="button" aria-label={`${drawing.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { visible: !drawing.visible })}>{drawing.visible ? 'Hide' : 'Show'}</button>

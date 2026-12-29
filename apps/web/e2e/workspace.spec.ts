@@ -158,6 +158,100 @@ test('removes drawing primitives with their chart', async ({ page }) => {
   await expect(page.locator(`[data-chart-id="${chartId}"]`)).toHaveCount(0)
 })
 
+test('creates editable geometric shapes, text, and polylines', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  const point = (x: number, y: number) => ({ x: box!.x + box!.width * x, y: box!.y + box!.height * y })
+
+  for (const [index, tool] of ['rectangle', 'ellipse', 'arrow'].entries()) {
+    await page.getByLabel('Chart 1 drawing tool').selectOption(tool)
+    await page.mouse.click(point(0.25, 0.28).x, point(0.25, 0.28).y)
+    await page.mouse.click(point(0.48, 0.52).x, point(0.48, 0.52).y)
+    const row = page.getByTestId(`drawing-chart-1-drawing-${index + 1}`)
+    await expect(row).toBeVisible()
+    if (tool === 'rectangle') {
+      const drawingPixels = await plot.locator('canvas').evaluateAll((canvases) => canvases.reduce((count, canvas) => {
+        const context = canvas.getContext('2d')
+        if (!context) return count
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+        for (let offset = 0; offset < pixels.length; offset += 4) {
+          if (pixels[offset]! > 220 && pixels[offset + 1]! > 160 && pixels[offset + 2]! > 65) count += 1
+        }
+        return count
+      }, 0))
+      expect(drawingPixels).toBeGreaterThan(0)
+      await page.getByLabel('Chart 1 drawing tool').selectOption('select')
+      const visibleRange = await panel.getAttribute('data-visible-range')
+      await page.mouse.click(point(0.36, 0.28).x, point(0.36, 0.28).y)
+      await expect(row).toHaveClass(/chart-drawing--selected/)
+      await expect(panel).toHaveAttribute('data-visible-range', visibleRange!)
+    }
+    await page.getByRole('button', { name: `Select Chart 1 ${tool[0]!.toUpperCase()}${tool.slice(1)} ${index + 1}` }).click()
+    if (tool === 'arrow') {
+      await page.getByRole('button', { name: 'Hide Chart 1 Arrow 3' }).click()
+      await expect(row).toHaveAttribute('data-visible', 'false')
+      await page.getByRole('button', { name: 'Delete Chart 1 Arrow 3' }).click()
+      await expect(row).toHaveCount(0)
+    }
+  }
+
+  await page.getByLabel('Chart 1 drawing tool').selectOption('text')
+  const textPoint = point(0.62, 0.38)
+  await page.mouse.click(textPoint.x, textPoint.y)
+  const textRow = page.getByTestId('drawing-chart-1-drawing-4')
+  await expect(textRow).toBeVisible()
+  await page.getByLabel('Chart 1 Text annotation 3 content').fill('Resistance')
+  await expect(textRow).toHaveAttribute('data-text', 'Resistance')
+  const textAnchors = await textRow.getAttribute('data-anchors')
+  await page.getByLabel('Chart 1 timeframe').selectOption('3D')
+  await expect(textRow).toHaveAttribute('data-anchors', textAnchors!)
+
+  await page.getByLabel('Chart 1 drawing tool').selectOption('polyline')
+  for (const [x, y] of [[0.2, 0.7], [0.35, 0.58], [0.5, 0.68]]) {
+    await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
+  }
+  await page.keyboard.press('Enter')
+  const polyline = page.getByTestId('drawing-chart-1-drawing-5')
+  await expect(polyline).toBeVisible()
+  await expect(polyline).toHaveAttribute('data-anchors', /,.*,.*,/)
+  await page.getByLabel('Chart 1 drawing tool').selectOption('polyline')
+  await page.mouse.click(point(0.3, 0.75).x, point(0.3, 0.75).y)
+  await page.keyboard.press('Escape')
+  await expect(plot).toHaveAttribute('data-drawing-count', '4')
+  await expect(page.getByLabel('Chart 1 drawing tool')).toHaveValue('select')
+})
+
+test('keeps parallel channel edges parallel while editing a baseline anchor', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').nth(0)
+  const plot = panel.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  const point = (x: number, y: number) => ({ x: box!.x + box!.width * x, y: box!.y + box!.height * y })
+  const first = point(0.25, 0.3)
+  const second = point(0.5, 0.4)
+  const width = point(0.25, 0.55)
+  await page.getByLabel('Chart 1 drawing tool').selectOption('parallel-channel')
+  for (const anchor of [first, second, width]) await page.mouse.click(anchor.x, anchor.y)
+
+  const row = page.getByTestId('drawing-chart-1-drawing-1')
+  await expect(row).toBeVisible()
+  const before = JSON.parse((await row.getAttribute('data-anchors'))!) as Array<{ time: number; price: number }>
+  await page.getByLabel('Chart 1 drawing tool').selectOption('select')
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 20, first.y + 16, { steps: 4 })
+  await page.mouse.up()
+  const after = JSON.parse((await row.getAttribute('data-anchors'))!) as Array<{ time: number; price: number }>
+  expect(after[2]!.time - after[0]!.time).toBe(before[2]!.time - before[0]!.time)
+  expect(after[2]!.price - after[0]!.price).toBeCloseTo(before[2]!.price - before[0]!.price, 8)
+  await page.getByLabel('Chart 1 timeframe').selectOption('1W')
+  await expect(row).toHaveAttribute('data-anchors', JSON.stringify(after))
+})
+
 test('synchronizes panning from each chart', async ({ page }) => {
   await page.goto('/')
   const panels = page.getByTestId('chart-panel')

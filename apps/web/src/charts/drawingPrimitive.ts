@@ -8,7 +8,7 @@ import type {
   UTCTimestamp,
 } from 'lightweight-charts'
 import type { ChartDrawing, DrawingAnchor } from './drawingModel'
-import { rayEndpoint, type Point } from './drawingGeometry'
+import { arrowHeadPoints, parallelChannelPoints, rayEndpoint, type Point } from './drawingGeometry'
 
 function chartOffset(calendar: 'UTC' | 'Asia/Ho_Chi_Minh'): number {
   return calendar === 'Asia/Ho_Chi_Minh' ? 7 * 3600 : 0
@@ -26,10 +26,15 @@ class DrawingPaneRenderer implements IPrimitivePaneRenderer {
         if (!first) continue
         context.save()
         context.strokeStyle = drawing.style.color
+        context.fillStyle = drawing.style.color
         context.lineWidth = drawing.style.lineWidth
         context.lineCap = 'round'
         context.setLineDash([])
-        if (drawing.type === 'horizontal-line') {
+        if (drawing.type === 'text') {
+          context.font = '12px sans-serif'
+          context.textBaseline = 'bottom'
+          context.fillText(drawing.text ?? '', first.x, first.y)
+        } else if (drawing.type === 'horizontal-line') {
           context.beginPath()
           context.moveTo(0, first.y)
           context.lineTo(mediaSize.width, first.y)
@@ -39,6 +44,35 @@ class DrawingPaneRenderer implements IPrimitivePaneRenderer {
           context.moveTo(first.x, 0)
           context.lineTo(first.x, mediaSize.height)
           context.stroke()
+        } else if (drawing.type === 'rectangle' || drawing.type === 'ellipse') {
+          const second = points[1]
+          if (second) {
+            const x = Math.min(first.x, second.x)
+            const y = Math.min(first.y, second.y)
+            const width = Math.abs(second.x - first.x)
+            const height = Math.abs(second.y - first.y)
+            context.beginPath()
+            if (drawing.type === 'rectangle') context.rect(x, y, width, height)
+            else context.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2)
+            context.stroke()
+          }
+        } else if (drawing.type === 'polyline') {
+          if (points.length > 1 && points.every((point): point is Point => point !== null)) {
+            context.beginPath()
+            context.moveTo(points[0]!.x, points[0]!.y)
+            for (const point of points.slice(1)) context.lineTo(point!.x, point!.y)
+            context.stroke()
+          }
+        } else if (drawing.type === 'parallel-channel') {
+          const channel = points.every((point): point is Point => point !== null) ? parallelChannelPoints(points) : null
+          if (channel) {
+            context.beginPath()
+            context.moveTo(channel[0].x, channel[0].y)
+            context.lineTo(channel[1].x, channel[1].y)
+            context.moveTo(channel[2].x, channel[2].y)
+            context.lineTo(channel[3].x, channel[3].y)
+            context.stroke()
+          }
         } else {
           const second = points[1]
           if (second) {
@@ -46,6 +80,12 @@ class DrawingPaneRenderer implements IPrimitivePaneRenderer {
             context.beginPath()
             context.moveTo(first.x, first.y)
             context.lineTo(end.x, end.y)
+            if (drawing.type === 'arrow') {
+              for (const head of arrowHeadPoints(first, second)) {
+                context.moveTo(second.x, second.y)
+                context.lineTo(head.x, head.y)
+              }
+            }
             context.stroke()
           }
         }

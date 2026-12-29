@@ -1,4 +1,4 @@
-import type { ChartDrawing, DrawingAnchor, DrawingType } from './drawingModel'
+import type { ChartDrawing, DrawingAnchor } from './drawingModel'
 
 export type Point = { x: number; y: number }
 export type DrawingHit = { drawingId: string; anchorIndex: number | null }
@@ -35,13 +35,71 @@ export function rayEndpoint(origin: Point, through: Point, width: number, height
   return { x: origin.x + dx * ratio, y: origin.y + dy * ratio }
 }
 
-function bodyDistance(type: DrawingType, points: Point[], point: Point): number {
+export function parallelChannelPoints(points: Point[]): [Point, Point, Point, Point] | null {
+  const [first, second, offsetStart] = points
+  if (!first || !second || !offsetStart) return null
+  return [first, second, offsetStart, { x: second.x + offsetStart.x - first.x, y: second.y + offsetStart.y - first.y }]
+}
+
+export function arrowHeadPoints(start: Point, end: Point, length = 10): [Point, Point] {
+  const angle = Math.atan2(end.y - start.y, end.x - start.x)
+  return [
+    { x: end.x - length * Math.cos(angle - Math.PI / 6), y: end.y - length * Math.sin(angle - Math.PI / 6) },
+    { x: end.x - length * Math.cos(angle + Math.PI / 6), y: end.y - length * Math.sin(angle + Math.PI / 6) },
+  ]
+}
+
+function distanceToPolyline(point: Point, points: Point[]): number {
+  let distance = Infinity
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1]
+    const current = points[index]
+    if (previous && current) distance = Math.min(distance, distanceToSegment(point, previous, current))
+  }
+  return distance
+}
+
+function ellipseBoundary(points: Point[]): Point[] {
   const [first, second] = points
+  if (!first || !second) return []
+  const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
+  const radiusX = Math.abs(second.x - first.x) / 2
+  const radiusY = Math.abs(second.y - first.y) / 2
+  return Array.from({ length: 49 }, (_, index) => {
+    const angle = index / 48 * 2 * Math.PI
+    return { x: center.x + radiusX * Math.cos(angle), y: center.y + radiusY * Math.sin(angle) }
+  })
+}
+
+function bodyDistance(drawing: ChartDrawing, points: Point[], point: Point): number {
+  const [first, second] = points
+  const type = drawing.type
   if (!first) return Infinity
   if (type === 'horizontal-line') return Math.abs(point.y - first.y)
   if (type === 'vertical-line') return Math.abs(point.x - first.x)
+  if (type === 'text') {
+    const width = Math.max(12, (drawing.text?.length ?? 0) * 7)
+    return point.x >= first.x && point.x <= first.x + width && point.y >= first.y - 14 && point.y <= first.y + 3 ? 0 : Infinity
+  }
+  if (type === 'rectangle') {
+    if (!second) return Infinity
+    const left = Math.min(first.x, second.x)
+    const right = Math.max(first.x, second.x)
+    const top = Math.min(first.y, second.y)
+    const bottom = Math.max(first.y, second.y)
+    const corners = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }, { x: left, y: top }]
+    return distanceToPolyline(point, corners)
+  }
+  if (type === 'ellipse') return distanceToPolyline(point, ellipseBoundary(points))
+  if (type === 'polyline') return distanceToPolyline(point, points)
+  if (type === 'parallel-channel') {
+    const channel = parallelChannelPoints(points)
+    return channel ? Math.min(distanceToSegment(point, channel[0], channel[1]), distanceToSegment(point, channel[2], channel[3])) : Infinity
+  }
   if (!second) return Infinity
-  return type === 'ray' ? distanceToRay(point, first, second) : distanceToSegment(point, first, second)
+  if (type === 'ray') return distanceToRay(point, first, second)
+  if (type === 'arrow') return Math.min(distanceToSegment(point, first, second), ...arrowHeadPoints(first, second).map((head) => distanceToSegment(point, head, second)))
+  return distanceToSegment(point, first, second)
 }
 
 export function hitTestDrawing(
@@ -58,7 +116,7 @@ export function hitTestDrawing(
       const anchor = projected[index]
       if (anchor && Math.hypot(point.x - anchor.x, point.y - anchor.y) <= anchorRadius) return { drawingId: drawing.id, anchorIndex: index }
     }
-    if (projected.every((item): item is Point => item !== null) && bodyDistance(drawing.type, projected, point) <= lineTolerance) {
+    if (projected.every((item): item is Point => item !== null) && bodyDistance(drawing, projected, point) <= lineTolerance) {
       return { drawingId: drawing.id, anchorIndex: null }
     }
   }
