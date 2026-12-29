@@ -5,17 +5,20 @@ import { ChartPanel } from './charts/ChartPanel'
 import { DrawingWorkspace } from './charts/drawingWorkspace'
 import { SyncCoordinator } from './charts/syncCoordinator'
 import { TIMEFRAMES } from './charts/timeframes'
+import { PresetRepository } from './storage/presetRepository'
+import { localDatabase, type ChartPresetRecord, type WorkspaceConfig } from './storage/localDatabase'
+import { type IndicatorInstance } from './charts/indicatorAdapter'
 
-type ChartSlot = { id: string; timeframe: Timeframe }
+type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[] }
 type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
 type StreamCandle = { type: 'candle'; subscriptionId: string; timeframe: Timeframe; candle: Candle }
 type StreamError = { type: 'error'; error?: { message?: string } }
 
 const INITIAL_CHARTS: ChartSlot[] = [
-  { id: 'chart-1', timeframe: '15m' },
-  { id: 'chart-2', timeframe: '1h' },
-  { id: 'chart-3', timeframe: '4h' },
-  { id: 'chart-4', timeframe: '1D' },
+  { id: 'chart-1', timeframe: '15m', indicators: [] },
+  { id: 'chart-2', timeframe: '1h', indicators: [] },
+  { id: 'chart-3', timeframe: '4h', indicators: [] },
+  { id: 'chart-4', timeframe: '1D', indicators: [] },
 ]
 
 const API_BASE_URL = 'http://127.0.0.1:3001'
@@ -33,9 +36,13 @@ function parseError(value: unknown): string | undefined {
 
 function App() {
   const [charts, setCharts] = useState(INITIAL_CHARTS)
+  const [presets, setPresets] = useState<ChartPresetRecord[]>([])
+  const [selectedPresetId, setSelectedPresetId] = useState('')
+  const [presetName, setPresetName] = useState('')
+  const [workspaceReady, setWorkspaceReady] = useState(false)
   const [coordinator] = useState(() => new SyncCoordinator())
   const [drawingWorkspace] = useState(() => new DrawingWorkspace())
-  const [, setDrawingSharingRevision] = useState(0)
+  const [drawingSharingRevision, setDrawingSharingRevision] = useState(0)
   const [source, setSource] = useState<Source>('sample')
   const [markets, setMarkets] = useState<MarketInstrument[]>([])
   const [selectedMarketId, setSelectedMarketId] = useState('')
@@ -49,6 +56,7 @@ function App() {
   })
   const nextChartId = useRef(5)
   const pendingCategoryMarket = useRef<MarketId | null>(null)
+  const presetRepository = useMemo(() => new PresetRepository(), [])
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
@@ -63,6 +71,56 @@ function App() {
       symbol: source === 'sample' ? 'BTC/USDT' : selectedMarketId || (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT'),
     }
   }, [selectedMarket, selectedMarketId, selectedMarketType, selectedVenue, source])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      const [session, drawingCollections, savedPresets] = await Promise.all([
+        presetRepository.loadSession(), localDatabase.drawings.toArray(), presetRepository.list(),
+      ])
+      if (!active) return
+      drawingWorkspace.restoreCollections(drawingCollections)
+      setPresets(savedPresets)
+      if (session) {
+        const restoredSource: Source = session.market.venue === 'sample' ? 'sample' : session.market.venue === 'okx' ? 'okx' : session.market.venue === 'bybit' ? 'bybit' : session.market.venue === 'ssi' ? 'ssi-equity' : 'binance'
+        setSource(restoredSource)
+        setCharts(session.charts)
+        drawingWorkspace.setSharingEnabled(session.market, session.drawingSharing)
+        if (restoredSource === 'sample') setSelectedMarketId('')
+        else {
+          pendingCategoryMarket.current = session.market
+          setSelectedMarketId(`${session.market.venue}:${session.market.marketType}:${session.market.symbol}`)
+        }
+        nextChartId.current = Math.max(5, ...session.charts.map((chart) => Number(chart.id.replace('chart-', '')) + 1))
+      }
+      setWorkspaceReady(true)
+    })()
+    return () => { active = false }
+  }, [drawingWorkspace, presetRepository])
+
+  useEffect(() => {
+    if (!workspaceReady) return
+    const config: WorkspaceConfig = {
+      schemaVersion: 1,
+      market: marketId,
+      charts,
+      drawingSharing: drawingWorkspace.isSharingEnabled(marketId),
+      drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) },
+    }
+    const timeout = window.setTimeout(() => {
+      void presetRepository.saveSession(config)
+      const collections = drawingWorkspace.exportCollections()
+      void localDatabase.drawings.bulkPut(collections)
+    }, 400)
+    return () => window.clearTimeout(timeout)
+  }, [charts, drawingSharingRevision, drawingWorkspace, marketId, presetRepository, workspaceReady])
+
+  useEffect(() => drawingWorkspace.subscribeChanges(() => setDrawingSharingRevision((revision) => revision + 1)), [drawingWorkspace])
+
+  useEffect(() => {
+    if (!workspaceReady) return
+    void presetRepository.list().then(setPresets)
+  }, [presetRepository, workspaceReady])
 
   useEffect(() => {
     if (source === 'sample') {
@@ -232,12 +290,67 @@ function App() {
     setCharts((current) => {
       if (current.length >= 4) return current
       const id = `chart-${nextChartId.current++}`
-      return [...current, { id, timeframe: source === 'ssi-equity' ? '1D' : TIMEFRAMES[current.length] ?? '15m' }]
+      return [...current, { id, timeframe: source === 'ssi-equity' ? '1D' : TIMEFRAMES[current.length] ?? '15m', indicators: [] }]
     })
   }
 
   function updateTimeframe(id: string, timeframe: Timeframe) {
     setCharts((current) => current.map((chart) => chart.id === id ? { ...chart, timeframe } : chart))
+  }
+
+  function currentConfig(): WorkspaceConfig {
+    return { schemaVersion: 1, market: marketId, charts, drawingSharing: drawingWorkspace.isSharingEnabled(marketId), drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) } }
+  }
+
+  async function refreshPresets() { setPresets(await presetRepository.list()) }
+
+  async function savePreset() {
+    const record = await presetRepository.save(presetName, currentConfig())
+    setSelectedPresetId(record.id)
+    await refreshPresets()
+  }
+
+  async function openPreset(id: string) {
+    const preset = await presetRepository.get(id)
+    if (!preset) return
+    const config = preset.config
+    setCharts(config.charts)
+    drawingWorkspace.setSharingEnabled(config.market, config.drawingSharing)
+    const restoredSource: Source = config.market.venue === 'sample' ? 'sample' : config.market.venue === 'okx' ? 'okx' : config.market.venue === 'bybit' ? 'bybit' : config.market.venue === 'ssi' ? 'ssi-equity' : 'binance'
+    setSource(restoredSource)
+    if (restoredSource === 'sample') setSelectedMarketId('')
+    else {
+      pendingCategoryMarket.current = config.market
+      setSelectedMarketId(`${config.market.venue}:${config.market.marketType}:${config.market.symbol}`)
+    }
+  }
+
+  async function overwritePreset() {
+    if (!selectedPresetId || !window.confirm('Overwrite this preset with the current workspace?')) return
+    const selected = presets.find((preset) => preset.id === selectedPresetId)
+    if (!selected) return
+    await presetRepository.save(selected.name, currentConfig(), selected.id)
+    await refreshPresets()
+  }
+
+  async function renamePreset() {
+    if (!selectedPresetId || !presetName.trim()) return
+    await presetRepository.rename(selectedPresetId, presetName)
+    await refreshPresets()
+  }
+
+  async function duplicatePreset() {
+    if (!selectedPresetId || !presetName.trim()) return
+    const record = await presetRepository.duplicate(selectedPresetId, presetName)
+    if (record) setSelectedPresetId(record.id)
+    await refreshPresets()
+  }
+
+  async function deletePreset() {
+    if (!selectedPresetId || !window.confirm('Delete this preset?')) return
+    await presetRepository.remove(selectedPresetId)
+    setSelectedPresetId('')
+    await refreshPresets()
   }
 
   function openCategoryInstrument(market: MarketId) {
@@ -279,6 +392,16 @@ function App() {
               <option value="ssi-equity">Vietnam Equities (SSI EOD)</option>
             </select>
           </label>
+          <div className="preset-controls" aria-label="Chart presets">
+            <label><span>Presets</span><select aria-label="Chart preset" value={selectedPresetId} onChange={(event) => setSelectedPresetId(event.target.value)}><option value="">Select preset</option>{presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select></label>
+            <input aria-label="Preset name" value={presetName} onChange={(event) => setPresetName(event.target.value)} placeholder="Preset name" />
+            <button type="button" onClick={savePreset}>Save as</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void openPreset(selectedPresetId)}>Open</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void overwritePreset()}>Overwrite</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void renamePreset()}>Rename</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void duplicatePreset()}>Duplicate</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void deletePreset()}>Delete</button>
+          </div>
           {source !== 'sample' && (
             <label className="source-select">
               <span>{selectedSourceLabel} instrument</span>
@@ -330,6 +453,8 @@ function App() {
             marketId={marketId}
             drawingWorkspace={drawingWorkspace}
             timeframe={chart.timeframe}
+            indicators={chart.indicators}
+            onIndicatorsChange={(indicators) => setCharts((current) => current.map((item) => item.id === chart.id ? { ...item, indicators } : item))}
             availableTimeframes={source === 'ssi-equity' ? EQUITY_TIMEFRAMES : TIMEFRAMES}
             calendar={source === 'ssi-equity' ? 'Asia/Ho_Chi_Minh' : 'UTC'}
             coordinator={coordinator}

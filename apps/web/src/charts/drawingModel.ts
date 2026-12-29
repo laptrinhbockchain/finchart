@@ -83,6 +83,13 @@ export class DrawingHistory {
     return this.past.length > 0
   }
 
+  restore(drawings: readonly ChartDrawing[]): boolean {
+    if (drawings.some((drawing) => !isValidDrawing(drawing)) || new Set(drawings.map((drawing) => drawing.id)).size !== drawings.length) return false
+    this.current = cloneDrawings(drawings)
+    this.past = []
+    return true
+  }
+
   add(drawing: ChartDrawing): boolean {
     if (!isValidDrawing(drawing) || this.current.some((item) => item.id === drawing.id)) return false
     this.save()

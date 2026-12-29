@@ -70,4 +70,22 @@ describe('DrawingWorkspace', () => {
     expect(chartOne).toHaveBeenCalledTimes(1)
     expect(chartTwo).not.toHaveBeenCalled()
   })
+
+  it('round-trips shared and local drawing collections by venue and chart', () => {
+    const workspace = new DrawingWorkspace()
+    workspace.add(binance, 'chart-1', line('shared'))
+    workspace.setSharingEnabled(binance, false)
+    workspace.add(binance, 'chart-1', line('local-one'))
+    workspace.add(binance, 'chart-2', line('local-two'))
+    workspace.add(okx, 'chart-3', line('okx-shared'))
+
+    const restored = new DrawingWorkspace()
+    restored.restoreCollections(workspace.exportCollections())
+    restored.setSharingEnabled(binance, false)
+    expect(restored.getDrawings(binance, 'chart-1').map((drawing) => drawing.id)).toEqual(['local-one'])
+    expect(restored.getDrawings(binance, 'chart-2').map((drawing) => drawing.id)).toEqual(['local-two'])
+    restored.setSharingEnabled(binance, true)
+    expect(restored.getDrawings(binance, 'chart-1').map((drawing) => drawing.id)).toEqual(['shared'])
+    expect(restored.getDrawings(okx, 'chart-3').map((drawing) => drawing.id)).toEqual(['okx-shared'])
+  })
 })

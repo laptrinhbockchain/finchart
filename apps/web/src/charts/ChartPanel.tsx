@@ -115,6 +115,8 @@ type ChartPanelProps = {
   symbol?: string
   availableTimeframes?: readonly Timeframe[]
   calendar?: MarketCalendar
+  indicators: IndicatorInstance[]
+  onIndicatorsChange: (indicators: IndicatorInstance[]) => void
 }
 
 function toTimestamp(time: Time): number {
@@ -135,7 +137,7 @@ function toChartRange(range: TimeRange, calendar: MarketCalendar) {
   return { from: toChartTime(range.from, calendar), to: toChartTime(range.to, calendar) }
 }
 
-export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC' }: ChartPanelProps) {
+export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
@@ -154,7 +156,6 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   const [visibleRange, setVisibleRange] = useState<TimeRange | null>(INITIAL_VISIBLE_RANGE)
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
   const [historyLimited, setHistoryLimited] = useState(false)
-  const [indicators, setIndicators] = useState<IndicatorInstance[]>([])
   const [indicatorAvailability, setIndicatorAvailability] = useState<Record<string, boolean>>({})
   const [indicatorToAdd, setIndicatorToAdd] = useState<IndicatorKind>('sma')
   const drawings = useSyncExternalStore(
@@ -363,16 +364,17 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   }, [indicators, candles, calendar, timeframe])
 
   function addIndicator() {
-    const indicatorId = `${id}-indicator-${nextIndicatorId.current++}`
-    setIndicators((current) => [...current, createIndicatorInstance(indicatorToAdd, indicatorId)])
+    let indicatorId: string
+    do { indicatorId = `${id}-indicator-${nextIndicatorId.current++}` } while (indicators.some((indicator) => indicator.id === indicatorId))
+    onIndicatorsChange([...indicators, createIndicatorInstance(indicatorToAdd, indicatorId)])
   }
 
   function updateIndicator(id: string, patch: Partial<IndicatorInstance>) {
-    setIndicators((current) => current.map((indicator) => indicator.id === id ? { ...indicator, ...patch } : indicator))
+    onIndicatorsChange(indicators.map((indicator) => indicator.id === id ? { ...indicator, ...patch } : indicator))
   }
 
   function removeIndicator(id: string) {
-    setIndicators((current) => current.filter((indicator) => indicator.id !== id))
+    onIndicatorsChange(indicators.filter((indicator) => indicator.id !== id))
     setIndicatorAvailability((current) => {
       const next = { ...current }
       delete next[id]

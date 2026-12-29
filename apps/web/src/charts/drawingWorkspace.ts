@@ -1,5 +1,6 @@
 import { marketKey, type MarketId } from '@finchart/domain'
 import { DrawingHistory, type ChartDrawing } from './drawingModel'
+import type { DrawingCollectionRecord } from '../storage/localDatabase'
 
 type Subscriber = { marketKey: string; chartId: string; callback: () => void }
 
@@ -8,6 +9,45 @@ export class DrawingWorkspace {
   private localHistories = new Map<string, DrawingHistory>()
   private sharingByMarket = new Map<string, boolean>()
   private subscribers = new Set<Subscriber>()
+  private changeListeners = new Set<() => void>()
+
+  subscribeChanges(callback: () => void): () => void {
+    this.changeListeners.add(callback)
+    return () => this.changeListeners.delete(callback)
+  }
+
+  exportCollections(): DrawingCollectionRecord[] {
+    const records: DrawingCollectionRecord[] = []
+    for (const [key, history] of this.sharedHistories) {
+      const [venue, marketType, symbol] = JSON.parse(key) as [MarketId['venue'], MarketId['marketType'], string]
+      const market: MarketId = { venue, marketType, symbol }
+      records.push({ id: JSON.stringify([key, 'shared']), schemaVersion: 1, market, scope: 'shared', drawings: [...history.drawings], updatedAt: Date.now() })
+    }
+    for (const [key, history] of this.localHistories) {
+      const [marketKeyValue, chartId] = JSON.parse(key) as [string, string]
+      const [venue, marketType, symbol] = JSON.parse(marketKeyValue) as [MarketId['venue'], MarketId['marketType'], string]
+      const market: MarketId = { venue, marketType, symbol }
+      records.push({ id: JSON.stringify([marketKeyValue, 'local', chartId]), schemaVersion: 1, market, scope: 'local', chartId, drawings: [...history.drawings], updatedAt: Date.now() })
+    }
+    return records
+  }
+
+  restoreCollections(records: readonly DrawingCollectionRecord[]): void {
+    this.sharedHistories.clear()
+    this.localHistories.clear()
+    for (const record of records) {
+      if (record.schemaVersion !== 1) continue
+      const key = marketKey(record.market)
+      if (record.scope === 'shared') {
+        const history = new DrawingHistory()
+        if (history.restore(record.drawings)) this.sharedHistories.set(key, history)
+      } else if (record.chartId) {
+        const history = new DrawingHistory()
+        if (history.restore(record.drawings)) this.localHistories.set(JSON.stringify([key, record.chartId]), history)
+      }
+    }
+    for (const listener of this.changeListeners) listener()
+  }
 
   isSharingEnabled(market: MarketId): boolean {
     return this.sharingByMarket.get(marketKey(market)) ?? true
@@ -78,5 +118,6 @@ export class DrawingWorkspace {
     for (const subscriber of this.subscribers) {
       if (subscriber.marketKey === key && (chartId === undefined || subscriber.chartId === chartId)) subscriber.callback()
     }
+    for (const listener of this.changeListeners) listener()
   }
 }
