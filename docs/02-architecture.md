@@ -2,7 +2,7 @@
 
 ## Proposed approach
 
-Use one Git repository with a pnpm workspace. The React web app communicates with a local Node.js service over HTTP and WebSocket. The service connects to exchange APIs, normalizes candles, and keeps equity credentials. The web app manages charts, indicators, drawings, and user state.
+Use one Git repository with an npm workspace. The React web app communicates with a local Node.js service over HTTP and WebSocket. The service connects with public exchange APIs, normalizes candles, and keeps any authorized equity credentials. The web app manages charts, indicators, drawings, and user state.
 
 ### Data flow
 

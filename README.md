@@ -11,15 +11,29 @@ The initial React and TypeScript frontend lives in [`apps/web`](apps/web) and is
 Use Node.js 24 and npm from the repository root.
 
 ```sh
+nvm use 24
 npm install
 npm run dev
+npm run dev:api
 npm run build
 npm test
 npm run test:e2e
 npm run typecheck
+npm run verify
 ```
 
-The development command starts the frontend locally. Install the Chromium browser used by Playwright with `npx playwright install chromium`. The build, unit test, browser test, and TypeScript check commands verify the web workspace.
+`npm run dev` starts the frontend at `http://localhost:5173`. In a second terminal, `npm run dev:api` starts the local market service at `http://127.0.0.1:3001`. The API uses public Spot endpoints for Binance, OKX, and Bybit. SSI equity access remains blocked until the configured account entitlement, usage rights, board coverage, and price adjustment convention are verified.
+
+For local SSI configuration, copy `.env.example` to the ignored `.env` file, edit it with authorized credentials and verified qualification values, then load those variables in the API terminal before starting it:
+
+```sh
+set -a
+. ./.env
+set +a
+npm run dev:api
+```
+
+Never commit `.env`. The web app does not store or export provider credentials. Install a Playwright browser once with `npx playwright install chromium`; CI/browser checks in this workspace can also use the installed Chrome channel with `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. `npm run verify` runs unit, type, build, and browser checks in order.
 
 ## Reading order
 

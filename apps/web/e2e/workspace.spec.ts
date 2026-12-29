@@ -109,6 +109,35 @@ test('previews backup imports, supports cancel, and explicitly replaces local se
   await expect(page.getByLabel('Selected category').locator('option', { hasText: 'Existing' })).toHaveCount(0)
 })
 
+test('keeps the workspace keyboard usable on mobile and reports invalid backup files', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.keyboard.press('Tab')
+  const sourceSelect = page.getByLabel('Data source')
+  await expect(sourceSelect).toBeFocused()
+  const focusOutline = await sourceSelect.evaluate((element) => ({ style: getComputedStyle(element).outlineStyle, width: getComputedStyle(element).outlineWidth }))
+  expect(focusOutline.style).not.toBe('none')
+  expect(Number.parseFloat(focusOutline.width)).toBeGreaterThan(0)
+  const columns = await page.locator('.chart-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
+  expect(columns).toBe(1)
+  await page.getByLabel('Import backup file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{broken') })
+  await expect(page.getByRole('alert')).toContainText('backup')
+  await page.getByRole('button', { name: 'Remove chart 4' }).click()
+  await expect(page.getByTestId('chart-panel')).toHaveCount(3)
+  await expect(page.getByLabel('Chart 4 timeframe')).toHaveCount(0)
+})
+
+test('measures deterministic four-chart fixture startup', async ({ page }) => {
+  const startedAt = Date.now()
+  await page.goto('/')
+  const panels = page.getByTestId('chart-panel')
+  await expect(panels).toHaveCount(4)
+  await expect(page.locator('.chart-plot canvas').first()).toBeVisible()
+  const elapsedMs = Date.now() - startedAt
+  console.log(`[release-metric] four charts with 159 candles each ready in ${elapsedMs} ms`)
+  expect(elapsedMs).toBeLessThan(10_000)
+})
+
 test('keeps indicator configurations independent across charts and cleans up removed output', async ({ page }) => {
   await page.goto('/')
 

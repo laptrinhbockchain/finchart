@@ -35,7 +35,7 @@ export function BackupManager() {
     try {
       setBackup(validateBackup(JSON.parse(await file.text()) as unknown))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Backup file is invalid.')
+      setError(`Could not read backup: ${reason instanceof Error ? reason.message : 'file is invalid.'}`)
     }
   }
 

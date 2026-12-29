@@ -78,3 +78,29 @@ For live smoke tests, record the provider, market, timeframe, date, result, and 
 - Run browser tests for affected workflows and record the command, result, and environment.
 - Report each acceptance check as **passed**, **failed**, or **blocked** with the reason. Record live checks separately from fixture-based checks.
 - Add a regression test for each fixed bug when practical. Keep test fixtures small, deterministic, and authorized for redistribution.
+
+## Acceptance evidence map
+
+| IDs | Evidence | Result and limit |
+| --- | --- | --- |
+| SYNC-01 | `apps/web/e2e/workspace.spec.ts` crosshair mapping; `apps/web/src/charts/candleMapping.test.ts` | Passed with deterministic candles and timestamp mapping. |
+| SYNC-02 | `apps/web/e2e/workspace.spec.ts` pan/zoom from each chart; `apps/web/src/charts/syncCoordinator.test.ts` | Passed; loop suppression has a unit test. |
+| SYNC-03 | `apps/web/src/charts/fixtures.test.ts` and `apps/api/src/providers/*Spot.test.ts` 3D anchor tests | Passed for calendar boundaries and supported mappings; no live all-timeframe sweep was run. |
+| SYNC-04 | `rangeMapping.test.ts`, `candleMapping.test.ts`, and browser history-limit/gap tests | Passed; gaps are not fabricated and shorter history is reported. |
+| SYNC-05 | `apps/api/src/server.test.ts` abort/late-event tests and browser stale-history failure tests | Passed against controlled requests; provider latency was not induced live. |
+| DATA-01 | `apps/web/src/charts/candleAggregation.test.ts` DATA-01 case | Passed with expected OHLCV result. |
+| DATA-02 | `fixtures.test.ts`, `timeframes.test.ts`, aggregation calendar cases, and provider 3D cases | Passed for UTC and Vietnamese calendar fixtures across boundaries. |
+| DATA-03 | `candleAggregation.test.ts` empty-bucket and Vietnam session cases | Passed; no holiday candle is synthesized. |
+| DATA-04 | `candleAggregation.test.ts` duplicate/open update cases and provider stream tests | Passed against deterministic fixtures. |
+| DATA-05 | `apps/api/src/providers/ssiEquity.test.ts` adjusted-basis and convention cases | Passed as fixture tests. Actual SSI price convention remains blocked pending verified entitlement and usage rights. |
+| API-01 | Binance, OKX, and Bybit provider normalization tests under `apps/api/src/providers/` | Passed against provider-specific fixtures. Live REST smoke also returned two ordered BTC daily candles per public Spot venue on 2026-12-29. |
+| API-02 | Pagination/overlap tests in all three Spot provider test files | Passed against fixture pages. |
+| API-03 | Provider 403/429, Retry-After, malformed-response tests and `server.test.ts` sanitization | Passed. No invalid SSI credentials were submitted; SSI remains fail-closed and blocked without authorized credentials. |
+| API-04 | Reconnect/backfill/buffer tests in all three Spot provider test files; `server.test.ts` shared subscription tests | Passed against local WebSocket fixtures; no live stream interruption was performed. |
+| API-05 | `ssiEquity.test.ts` stale cache and next-day missing-session cases | Passed against fixtures. Live SSI EOD access is blocked. |
+| IND-01–04 | `apps/web/src/charts/indicatorAdapter.test.ts` and indicator browser tests | Passed for SMA reference, changed open candle, missing data, insufficient warm-up, and chart isolation. |
+| DRAW-01–03 | `drawingModel.test.ts`, `drawingWorkspace.test.ts`, and drawing browser workflows | Passed for anchors, edits, sharing, lock/hide/delete/undo, measurements, and venue isolation. |
+| STORE-01–03 | `presetRepository.test.ts`, category repository/browser tests, preset browser flow | Passed for preset/session restore, explicit overwrite, and category persistence. |
+| STORE-04 | Dexie v1-to-v2 migration test and `backupRepository.test.ts` invalid/unsupported import cases | Passed; validation rejects before writes and replacement uses a single IndexedDB transaction. |
+
+Live checks and fixture checks are separate evidence. The dated public REST smoke does not establish long-term provider availability or prove live WebSocket recovery.
