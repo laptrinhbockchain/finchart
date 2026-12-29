@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   CandlestickSeries,
   createChart,
@@ -7,7 +7,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import type { Candle } from '@finchart/domain'
+import { marketKey, type Candle, type MarketId } from '@finchart/domain'
 import type { MarketCalendar } from '@finchart/domain'
 import { findCandleAtTimestamp } from './candleMapping'
 import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures'
@@ -20,7 +20,6 @@ import { hitTestDrawing } from './drawingGeometry'
 import {
   DEFAULT_EXTENSION_LEVELS,
   DEFAULT_RETRACEMENT_LEVELS,
-  DrawingHistory,
   requiredAnchorCount,
   type ChartDrawing,
   type DrawingAnchor,
@@ -33,6 +32,7 @@ import {
   calculatePriceMeasurement,
   calculateTimeMeasurement,
 } from './drawingCalculations'
+import type { DrawingWorkspace } from './drawingWorkspace'
 
 type DrawingTool = 'select' | DrawingType
 type DrawingDrag = { drawingId: string; anchorIndex: number; pointerId: number }
@@ -104,6 +104,8 @@ function parseLevels(value: string): number[] | null {
 type ChartPanelProps = {
   id: string
   index: number
+  marketId: MarketId
+  drawingWorkspace: DrawingWorkspace
   timeframe: Timeframe
   coordinator: SyncCoordinator
   onTimeframeChange: (timeframe: Timeframe) => void
@@ -133,13 +135,12 @@ function toChartRange(range: TimeRange, calendar: MarketCalendar) {
   return { from: toChartTime(range.from, calendar), to: toChartTime(range.to, calendar) }
 }
 
-export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC' }: ChartPanelProps) {
+export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC' }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const indicatorControllerRef = useRef<ChartIndicatorController | null>(null)
   const drawingPrimitiveRef = useRef<DrawingPrimitive | null>(null)
-  const drawingHistoryRef = useRef(new DrawingHistory())
   const nextDrawingId = useRef(1)
   const drawingDragRef = useRef<DrawingDrag | null>(null)
   const nextIndicatorId = useRef(1)
@@ -156,15 +157,27 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   const [indicators, setIndicators] = useState<IndicatorInstance[]>([])
   const [indicatorAvailability, setIndicatorAvailability] = useState<Record<string, boolean>>({})
   const [indicatorToAdd, setIndicatorToAdd] = useState<IndicatorKind>('sma')
-  const [drawings, setDrawings] = useState<readonly ChartDrawing[]>([])
+  const drawings = useSyncExternalStore(
+    (callback) => drawingWorkspace.subscribe(marketId, id, callback),
+    () => drawingWorkspace.getDrawings(marketId, id),
+    () => drawingWorkspace.getDrawings(marketId, id),
+  )
+  const sharingEnabled = drawingWorkspace.isSharingEnabled(marketId)
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('select')
   const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
   const [levelDrafts, setLevelDrafts] = useState<Record<string, string>>({})
+  const activeMarketKey = marketKey(marketId)
   timeframeRef.current = timeframe
   calendarRef.current = calendar
   candlesRef.current = candles ?? SAMPLE_CANDLES[timeframe]
+
+  useEffect(() => {
+    setSelectedDrawingId(null)
+    setPendingDrawingAnchors([])
+    setDrawingTool('select')
+  }, [activeMarketKey, sharingEnabled])
 
   useEffect(() => {
     if (!plotRef.current) return
@@ -368,7 +381,6 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   }
 
   function refreshDrawings(status?: string) {
-    setDrawings([...drawingHistoryRef.current.drawings])
     if (status !== undefined) setDrawingStatus(status)
   }
 
@@ -402,7 +414,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       ...(type === 'fib-retracement' ? { levels: [...DEFAULT_RETRACEMENT_LEVELS] } : {}),
       ...(type === 'fib-extension' ? { levels: [...DEFAULT_EXTENSION_LEVELS] } : {}),
     }
-    if (drawingHistoryRef.current.add(next)) {
+    if (drawingWorkspace.add(marketId, id, next)) {
       setSelectedDrawingId(next.id)
       refreshDrawings(`Added ${DRAWING_TOOL_LABELS[type]}`)
     }
@@ -458,7 +470,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
       const anchor = anchorFromPointer(event)
       event.preventDefault()
       event.stopPropagation()
-      if (anchor && drawingHistoryRef.current.updateAnchor(drag.drawingId, drag.anchorIndex, anchor)) refreshDrawings('Anchor moved')
+      if (anchor && drawingWorkspace.updateAnchor(marketId, id, drag.drawingId, drag.anchorIndex, anchor)) refreshDrawings('Anchor moved')
       return
     }
     if (drawingTool !== 'select' && pendingDrawingAnchors.length > 0) {
@@ -480,7 +492,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   }
 
   function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text' | 'levels'>>): boolean {
-    if (!drawingHistoryRef.current.update(drawingId, patch)) return false
+    if (!drawingWorkspace.update(marketId, id, drawingId, patch)) return false
     refreshDrawings()
     return true
   }
@@ -496,8 +508,8 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
   }
 
   function undoDrawing() {
-    if (!drawingHistoryRef.current.undo()) return
-    const stillExists = drawingHistoryRef.current.drawings.some((drawing) => drawing.id === selectedDrawingId)
+    if (!drawingWorkspace.undo(marketId, id)) return
+    const stillExists = drawingWorkspace.getDrawings(marketId, id).some((drawing) => drawing.id === selectedDrawingId)
     if (!stillExists) setSelectedDrawingId(null)
     refreshDrawings('Drawing change undone')
   }
@@ -553,7 +565,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
             {Object.entries(DRAWING_TOOL_LABELS).map(([tool, label]) => <option key={tool} value={tool}>{label}</option>)}
           </select>
         </label>
-        <button type="button" aria-label={`Undo Chart ${index} drawing`} disabled={!drawingHistoryRef.current.canUndo} onClick={undoDrawing}>Undo</button>
+        <button type="button" aria-label={`Undo Chart ${index} drawing`} disabled={!drawingWorkspace.canUndo(marketId, id)} onClick={undoDrawing}>Undo</button>
         <span role="status" aria-live="polite">{drawingStatus}</span>
       </div>
       <div
@@ -610,7 +622,7 @@ export function ChartPanel({ id, index, timeframe, coordinator, onTimeframeChang
             <button type="button" aria-label={`${drawing.locked ? 'Unlock' : 'Lock'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { locked: !drawing.locked })}>{drawing.locked ? 'Unlock' : 'Lock'}</button>
             <button type="button" aria-label={`${drawing.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateDrawing(drawing.id, { visible: !drawing.visible })}>{drawing.visible ? 'Hide' : 'Show'}</button>
             <button type="button" aria-label={`Delete Chart ${index} ${label}`} onClick={() => {
-              drawingHistoryRef.current.remove(drawing.id)
+              drawingWorkspace.remove(marketId, id, drawing.id)
               if (selectedDrawingId === drawing.id) setSelectedDrawingId(null)
               refreshDrawings('Drawing deleted')
             }}>Delete</button>

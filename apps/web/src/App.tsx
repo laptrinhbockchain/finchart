@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Candle, MarketInstrument, MarketSourceStatus, Timeframe } from '@finchart/domain'
+import type { Candle, MarketId, MarketInstrument, MarketSourceStatus, Timeframe } from '@finchart/domain'
 import { ChartPanel } from './charts/ChartPanel'
+import { DrawingWorkspace } from './charts/drawingWorkspace'
 import { SyncCoordinator } from './charts/syncCoordinator'
 import { TIMEFRAMES } from './charts/timeframes'
 
@@ -32,6 +33,8 @@ function parseError(value: unknown): string | undefined {
 function App() {
   const [charts, setCharts] = useState(INITIAL_CHARTS)
   const [coordinator] = useState(() => new SyncCoordinator())
+  const [drawingWorkspace] = useState(() => new DrawingWorkspace())
+  const [, setDrawingSharingRevision] = useState(0)
   const [source, setSource] = useState<Source>('sample')
   const [markets, setMarkets] = useState<MarketInstrument[]>([])
   const [selectedMarketId, setSelectedMarketId] = useState('')
@@ -50,6 +53,14 @@ function App() {
   const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : source === 'ssi-equity' ? 'ssi' : 'binance'
   const selectedMarketType = source === 'ssi-equity' ? 'equity' : 'spot'
   const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : source === 'ssi-equity' ? 'Vietnam Equities (SSI)' : 'Binance Spot'
+  const marketId = useMemo<MarketId>(() => {
+    if (selectedMarket?.id.venue === selectedVenue && selectedMarket.id.marketType === selectedMarketType) return selectedMarket.id
+    return {
+      venue: source === 'sample' ? 'sample' : selectedVenue,
+      marketType: source === 'sample' ? 'spot' : selectedMarketType,
+      symbol: source === 'sample' ? 'BTC/USDT' : selectedMarketId || (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT'),
+    }
+  }, [selectedMarket, selectedMarketId, selectedMarketType, selectedVenue, source])
 
   useEffect(() => {
     if (source === 'sample') {
@@ -259,6 +270,16 @@ function App() {
               </select>
             </label>
           )}
+          <label className="source-select">
+            <span>Drawing sharing</span>
+            <select aria-label="Drawing sharing" value={drawingWorkspace.isSharingEnabled(marketId) ? 'shared' : 'local'} onChange={(event) => {
+              drawingWorkspace.setSharingEnabled(marketId, event.target.value === 'shared')
+              setDrawingSharingRevision((current) => current + 1)
+            }}>
+              <option value="shared">Shared across charts</option>
+              <option value="local">Chart-specific</option>
+            </select>
+          </label>
           <span className={`data-badge data-badge--${sourceStatus.status}`} role="status" aria-live="polite">
             <span /> {sourceStatus.message}
           </span>
@@ -277,6 +298,8 @@ function App() {
             key={chart.id}
             id={chart.id}
             index={index + 1}
+            marketId={marketId}
+            drawingWorkspace={drawingWorkspace}
             timeframe={chart.timeframe}
             availableTimeframes={source === 'ssi-equity' ? EQUITY_TIMEFRAMES : TIMEFRAMES}
             calendar={source === 'ssi-equity' ? 'Asia/Ho_Chi_Minh' : 'UTC'}

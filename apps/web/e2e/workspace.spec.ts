@@ -89,7 +89,7 @@ test('places, drags, locks, hides, deletes, and undoes a trend line', async ({ p
   await page.mouse.click(firstAnchor.x, firstAnchor.y)
   await page.mouse.click(secondAnchor.x, secondAnchor.y)
 
-  const row = page.getByTestId('drawing-chart-1-drawing-1')
+  const row = panel.getByTestId('drawing-chart-1-drawing-1')
   await expect(row).toBeVisible()
   const anchorsBeforeDrag = await row.getAttribute('data-anchors')
   const visibleRangeBeforeDrag = await panel.getAttribute('data-visible-range')
@@ -118,7 +118,7 @@ test('places, drags, locks, hides, deletes, and undoes a trend line', async ({ p
   await page.getByRole('button', { name: 'Delete Chart 1 Trend line 1' }).click()
   await expect(row).toHaveCount(0)
   await page.getByRole('button', { name: 'Undo Chart 1 drawing' }).click()
-  await expect(page.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await expect(panel.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
 })
 
 test('places the single-anchor lines and cancels a partial ray', async ({ page }) => {
@@ -131,10 +131,10 @@ test('places the single-anchor lines and cancels a partial ray', async ({ page }
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('horizontal-line')
   await page.mouse.click(anchor.x, anchor.y)
-  await expect(page.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await expect(panel.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
   await page.getByLabel('Chart 1 drawing tool').selectOption('vertical-line')
   await page.mouse.click(anchor.x + 40, anchor.y)
-  await expect(page.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
+  await expect(panel.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
   await page.getByLabel('Chart 1 drawing tool').selectOption('ray')
   await page.mouse.click(anchor.x, anchor.y)
   await expect(plot).toHaveAttribute('data-drawing-count', '2')
@@ -170,7 +170,7 @@ test('creates editable geometric shapes, text, and polylines', async ({ page }) 
     await page.getByLabel('Chart 1 drawing tool').selectOption(tool)
     await page.mouse.click(point(0.25, 0.28).x, point(0.25, 0.28).y)
     await page.mouse.click(point(0.48, 0.52).x, point(0.48, 0.52).y)
-    const row = page.getByTestId(`drawing-chart-1-drawing-${index + 1}`)
+    const row = panel.getByTestId(`drawing-chart-1-drawing-${index + 1}`)
     await expect(row).toBeVisible()
     if (tool === 'rectangle') {
       const drawingPixels = await plot.locator('canvas').evaluateAll((canvases) => canvases.reduce((count, canvas) => {
@@ -201,7 +201,7 @@ test('creates editable geometric shapes, text, and polylines', async ({ page }) 
   await page.getByLabel('Chart 1 drawing tool').selectOption('text')
   const textPoint = point(0.62, 0.38)
   await page.mouse.click(textPoint.x, textPoint.y)
-  const textRow = page.getByTestId('drawing-chart-1-drawing-4')
+  const textRow = panel.getByTestId('drawing-chart-1-drawing-4')
   await expect(textRow).toBeVisible()
   await page.getByLabel('Chart 1 Text annotation 3 content').fill('Resistance')
   await expect(textRow).toHaveAttribute('data-text', 'Resistance')
@@ -214,7 +214,7 @@ test('creates editable geometric shapes, text, and polylines', async ({ page }) 
     await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
   }
   await page.keyboard.press('Enter')
-  const polyline = page.getByTestId('drawing-chart-1-drawing-5')
+  const polyline = panel.getByTestId('drawing-chart-1-drawing-5')
   await expect(polyline).toBeVisible()
   await expect(polyline).toHaveAttribute('data-anchors', /,.*,.*,/)
   await page.getByLabel('Chart 1 drawing tool').selectOption('polyline')
@@ -237,7 +237,7 @@ test('keeps parallel channel edges parallel while editing a baseline anchor', as
   await page.getByLabel('Chart 1 drawing tool').selectOption('parallel-channel')
   for (const anchor of [first, second, width]) await page.mouse.click(anchor.x, anchor.y)
 
-  const row = page.getByTestId('drawing-chart-1-drawing-1')
+  const row = panel.getByTestId('drawing-chart-1-drawing-1')
   await expect(row).toBeVisible()
   const before = JSON.parse((await row.getAttribute('data-anchors'))!) as Array<{ time: number; price: number }>
   await page.getByLabel('Chart 1 drawing tool').selectOption('select')
@@ -262,14 +262,14 @@ test('creates and edits Fibonacci retracement and extension levels', async ({ pa
   await page.getByLabel('Chart 1 drawing tool').selectOption('fib-retracement')
   await page.mouse.click(point(0.25, 0.35).x, point(0.25, 0.35).y)
   await page.mouse.click(point(0.55, 0.55).x, point(0.55, 0.55).y)
-  const retracement = page.getByTestId('drawing-chart-1-drawing-1')
+  const retracement = panel.getByTestId('drawing-chart-1-drawing-1')
   await expect(retracement).toBeVisible()
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('0%:')
+  await expect(retracement.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('0%:')
   const levels = page.getByRole('textbox', { name: 'Chart 1 Fibonacci retracement 1 levels' })
   await levels.fill('0, 0.5, 1')
   await page.getByRole('button', { name: 'Apply Chart 1 Fibonacci retracement 1 levels' }).click()
   await expect(retracement).toHaveAttribute('data-levels', '0,0.5,1')
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('50%:')
+  await expect(retracement.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('50%:')
   await page.getByRole('button', { name: 'Lock Chart 1 Fibonacci retracement 1' }).click()
   await expect(levels).toBeDisabled()
   await page.getByRole('button', { name: 'Unlock Chart 1 Fibonacci retracement 1' }).click()
@@ -282,9 +282,9 @@ test('creates and edits Fibonacci retracement and extension levels', async ({ pa
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('fib-extension')
   for (const [x, y] of [[0.2, 0.65], [0.4, 0.35], [0.6, 0.5]]) await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
-  const extension = page.getByTestId('drawing-chart-1-drawing-2')
+  const extension = panel.getByTestId('drawing-chart-1-drawing-2')
   await expect(extension).toBeVisible()
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-2')).toContainText('161.8%:')
+  await expect(extension.getByTestId('drawing-summary-chart-1-drawing-2')).toContainText('161.8%:')
   const extensionAnchors = await extension.getAttribute('data-anchors')
   await page.getByLabel('Chart 1 timeframe').selectOption('1W')
   await expect(extension).toHaveAttribute('data-anchors', extensionAnchors!)
@@ -300,29 +300,29 @@ test('creates long and short position ranges and price/time measurements', async
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('long-position')
   for (const [x, y] of [[0.25, 0.48], [0.42, 0.62], [0.62, 0.32]]) await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
-  const longPosition = page.getByTestId('drawing-chart-1-drawing-1')
+  const longPosition = panel.getByTestId('drawing-chart-1-drawing-1')
   await expect(longPosition).toBeVisible()
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('Risk')
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('R/R')
+  await expect(longPosition.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('Risk')
+  await expect(longPosition.getByTestId('drawing-summary-chart-1-drawing-1')).toContainText('R/R')
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('short-position')
   for (const [x, y] of [[0.3, 0.48], [0.48, 0.34], [0.66, 0.65]]) await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
-  const shortPosition = page.getByTestId('drawing-chart-1-drawing-2')
+  const shortPosition = panel.getByTestId('drawing-chart-1-drawing-2')
   await expect(shortPosition).toBeVisible()
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-2')).toContainText('Reward')
+  await expect(shortPosition.getByTestId('drawing-summary-chart-1-drawing-2')).toContainText('Reward')
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('price-measure')
   await page.mouse.click(point(0.2, 0.35).x, point(0.2, 0.35).y)
   await page.mouse.click(point(0.65, 0.55).x, point(0.65, 0.55).y)
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-3')).toContainText('Distance')
+  await expect(panel.getByTestId('drawing-summary-chart-1-drawing-3')).toContainText('Distance')
 
   await page.getByLabel('Chart 1 drawing tool').selectOption('time-measure')
   await page.mouse.click(point(0.7, 0.4).x, point(0.7, 0.4).y)
   await page.mouse.click(point(0.25, 0.6).x, point(0.25, 0.6).y)
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText('Elapsed')
-  await expect(page.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText(/\d+[dhms]/)
+  await expect(panel.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText('Elapsed')
+  await expect(panel.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText(/\d+[dhms]/)
 
-  const priceMeasure = page.getByTestId('drawing-chart-1-drawing-3')
+  const priceMeasure = panel.getByTestId('drawing-chart-1-drawing-3')
   const priceAnchors = await priceMeasure.getAttribute('data-anchors')
   await page.getByLabel('Chart 1 Price measurement 3 color').fill('#aabbcc')
   await page.getByRole('button', { name: 'Lock Chart 1 Price measurement 3' }).click()
@@ -510,6 +510,61 @@ test('keeps OKX identity selected and does not fall back after history fails', a
     await expect(panel.getByText('BTC/USDT', { exact: true })).toBeVisible()
     await expect(panel).toHaveAttribute('data-candle-count', '0')
   }
+})
+
+test('shares Binance drawings by market and isolates local drawings and OKX', async ({ page }) => {
+  await page.route('**/api/status', (route) => route.fulfill({
+    json: [
+      { venue: 'binance', marketType: 'spot', status: 'available', message: 'Binance Spot available.' },
+      { venue: 'okx', marketType: 'spot', status: 'available', message: 'OKX Spot available.' },
+    ],
+  }))
+  await page.route('**/api/markets?*', async (route) => {
+    const venue = new URL(route.request().url()).searchParams.get('venue')
+    await route.fulfill({
+      json: venue === 'okx' ? [{
+        id: { venue: 'okx', marketType: 'spot', symbol: 'BTC-USDT' },
+        displayName: 'BTC/USDT',
+        capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
+      }] : [{
+        id: { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' },
+        displayName: 'BTC/USDT',
+        capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
+      }],
+    })
+  })
+  await page.route('**/api/history?*', async (route) => {
+    const timeframe = new URL(route.request().url()).searchParams.get('timeframe') as Parameters<typeof createFixture>[0]
+    await route.fulfill({ json: createFixture(timeframe) })
+  })
+  await page.goto('/')
+  await page.getByLabel('Data source').selectOption('binance')
+  await expect(page.getByLabel('Binance Spot instrument')).toHaveValue('binance:spot:BTCUSDT')
+  await expect(page.getByTestId('chart-panel').first()).not.toHaveAttribute('data-candle-count', '0')
+
+  const chartOne = page.getByTestId('chart-panel').nth(0)
+  const plot = chartOne.locator('.chart-plot')
+  const box = await plot.boundingBox()
+  expect(box).not.toBeNull()
+  await page.getByLabel('Chart 1 drawing tool').selectOption('horizontal-line')
+  await page.mouse.click(box!.x + box!.width * 0.4, box!.y + box!.height * 0.4)
+  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await expect(page.getByLabel('Drawing sharing')).toHaveValue('shared')
+
+  await page.getByLabel('Drawing sharing').selectOption('local')
+  await expect(chartOne.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
+  await page.getByLabel('Chart 1 drawing tool').selectOption('horizontal-line')
+  await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5)
+  await expect(chartOne.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
+  await expect(page.getByTestId('chart-panel').nth(1).locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
+
+  await page.getByLabel('Drawing sharing').selectOption('shared')
+  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-2')).toHaveCount(0)
+  await page.mouse.move(8, 8)
+  await page.getByLabel('Data source').selectOption('okx')
+  await expect(page.getByLabel('OKX Spot instrument')).toHaveValue('okx:spot:BTC-USDT')
+  await expect(page.getByTestId('chart-panel').nth(1).locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
 })
 
 test('keeps Bybit identity selected and does not fall back after history fails', async ({ page }) => {
