@@ -1,8 +1,28 @@
 import type { DrawingType } from './drawingModel'
 
-type Tool = 'select' | DrawingType
+export type DrawingTool = 'select' | DrawingType
 
-const paths: Record<Tool, string> = {
+export const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
+  select: 'Select',
+  'trend-line': 'Trend line',
+  'horizontal-line': 'Horizontal line',
+  'vertical-line': 'Vertical line',
+  ray: 'Ray',
+  'parallel-channel': 'Parallel channel',
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  polyline: 'Polyline',
+  arrow: 'Arrow',
+  text: 'Text',
+  'fib-retracement': 'Fibonacci retracement',
+  'fib-extension': 'Fibonacci extension',
+  'long-position': 'Long position',
+  'short-position': 'Short position',
+  'price-measure': 'Price measurement',
+  'time-measure': 'Time measurement',
+}
+
+const paths: Record<DrawingTool, string> = {
   select: 'M5 3l13 10-7 1-3 7z',
   'trend-line': 'M4 20L20 4M3 19h2v2H3zM19 3h2v2h-2z',
   'horizontal-line': 'M3 12h18',
@@ -22,19 +42,37 @@ const paths: Record<Tool, string> = {
   'time-measure': 'M4 12h16m-3-3 3 3-3 3M7 9l-3 3 3 3M4 5v3m16-3v3',
 }
 
-export function DrawingToolbar({ chartIndex, tool, labels, onSelect }: {
-  chartIndex: number
-  tool: Tool
-  labels: Record<Tool, string>
-  onSelect: (tool: Tool) => void
+const groups: { name: string; icon: DrawingTool; tools: DrawingTool[] }[] = [
+  { name: 'Selection', icon: 'select', tools: ['select'] },
+  { name: 'Trendline', icon: 'trend-line', tools: ['trend-line', 'horizontal-line', 'vertical-line', 'ray', 'parallel-channel'] },
+  { name: 'Shapes', icon: 'rectangle', tools: ['rectangle', 'ellipse', 'polyline', 'arrow', 'text'] },
+  { name: 'Fibonacci', icon: 'fib-retracement', tools: ['fib-retracement', 'fib-extension'] },
+  { name: 'Position', icon: 'long-position', tools: ['long-position', 'short-position'] },
+  { name: 'Measurements', icon: 'time-measure', tools: ['price-measure', 'time-measure'] },
+]
+
+export function DrawingToolbar({ tool, onSelect }: {
+  tool: DrawingTool
+  onSelect: (tool: DrawingTool) => void
 }) {
-  return <div className="drawing-toolbar" role="toolbar" aria-label={`Chart ${chartIndex} drawing tools`}>
-    {(Object.keys(paths) as Tool[]).map((item) => <button key={item} type="button"
-      title={labels[item]} aria-label={`Chart ${chartIndex} drawing tool: ${labels[item]}`}
-      aria-pressed={tool === item} onClick={() => onSelect(item)}>
-      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={paths[item]} />
-      </svg>
-    </button>)}
-  </div>
+  return <nav className="workspace-drawing-toolbar" aria-label="Drawing tools">
+    {groups.map((group) => <details className="drawing-tool-group" key={group.name} data-drawing-group={group.name}>
+      <summary aria-label={`${group.name} drawing tools`} title={group.name}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[group.icon]} /></svg>
+        {group.tools.includes(tool) && <span className="drawing-tool-group__active" aria-hidden="true" />}
+      </summary>
+      <div className="drawing-tool-group__items" role="toolbar" aria-label={`${group.name} drawing tools`}>
+        {group.tools.map((item) => <button key={item} type="button" title={DRAWING_TOOL_LABELS[item]}
+          aria-label={`Drawing tool: ${DRAWING_TOOL_LABELS[item]}`} aria-pressed={tool === item} onClick={(event) => {
+            onSelect(item)
+            const group = event.currentTarget.closest('details')
+            if (group) group.open = false
+          }}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={paths[item]} />
+          </svg>
+        </button>)}
+      </div>
+    </details>)}
+  </nav>
 }

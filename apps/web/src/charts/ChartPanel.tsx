@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   CandlestickSeries,
   LineSeries,
@@ -17,7 +18,7 @@ import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures
 import { mapVisibleRangeToHistory } from './rangeMapping'
 import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
 import { TIMEFRAMES, type Timeframe } from './timeframes'
-import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
+import { ChartIndicatorController, createIndicatorInstance, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
 import { DrawingPrimitive } from './drawingPrimitive'
 import { hitTestDrawing } from './drawingGeometry'
 import {
@@ -38,30 +39,9 @@ import {
 import type { DrawingWorkspace } from './drawingWorkspace'
 import type { PriceDisplay, VisibleRange } from '../storage/localDatabase'
 import { IndicatorDialog } from './IndicatorDialog'
-import { DrawingToolbar } from './DrawingToolbar'
+import { DRAWING_TOOL_LABELS, type DrawingTool } from './DrawingToolbar'
 
-type DrawingTool = 'select' | DrawingType
 type DrawingDrag = { drawingId: string; anchorIndex: number; pointerId: number }
-
-const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
-  select: 'Select',
-  'trend-line': 'Trend line',
-  'horizontal-line': 'Horizontal line',
-  'vertical-line': 'Vertical line',
-  ray: 'Ray',
-  'parallel-channel': 'Parallel channel',
-  rectangle: 'Rectangle',
-  ellipse: 'Ellipse',
-  polyline: 'Polyline',
-  arrow: 'Arrow',
-  text: 'Text',
-  'fib-retracement': 'Fibonacci retracement',
-  'fib-extension': 'Fibonacci extension',
-  'long-position': 'Long position',
-  'short-position': 'Short position',
-  'price-measure': 'Price measurement',
-  'time-measure': 'Time measurement',
-}
 
 function requiredAnchorCountForTool(tool: DrawingTool): number {
   return tool === 'select' ? 0 : requiredAnchorCount(tool)
@@ -112,6 +92,8 @@ type ChartPanelProps = {
   index: number
   marketId: MarketId
   drawingWorkspace: DrawingWorkspace
+  drawingTool: DrawingTool
+  onDrawingToolChange: (tool: DrawingTool) => void
   timeframe: Timeframe
   coordinator: SyncCoordinator
   onTimeframeChange: (timeframe: Timeframe) => void
@@ -123,6 +105,9 @@ type ChartPanelProps = {
   calendar?: MarketCalendar
   indicators: IndicatorInstance[]
   onIndicatorsChange: (indicators: IndicatorInstance[]) => void
+  selectedIndicatorId: string | null
+  onIndicatorSelect: (indicatorId: string) => void
+  indicatorSettingsRequest: { indicatorId: string; request: number } | null
   priceDisplay: PriceDisplay
   onPriceDisplayChange: (display: PriceDisplay) => void
   rangeRestore: { range: VisibleRange } | null
@@ -153,7 +138,7 @@ function seriesData(candles: readonly Candle[], calendar: MarketCalendar, displa
     : candles.map((candle) => ({ time: toChartTime(candle.time, calendar), value: candle.close }))
 }
 
-export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange, priceDisplay, onPriceDisplayChange, rangeRestore, onRangeChange }: ChartPanelProps) {
+export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool, onDrawingToolChange, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange, selectedIndicatorId, onIndicatorSelect, indicatorSettingsRequest, priceDisplay, onPriceDisplayChange, rangeRestore, onRangeChange }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null)
@@ -173,6 +158,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
   const [historyLimited, setHistoryLimited] = useState(false)
   const [indicatorAvailability, setIndicatorAvailability] = useState<Record<string, boolean>>({})
+  const [indicatorPaneElements, setIndicatorPaneElements] = useState<Record<string, HTMLElement>>({})
   const [indicatorDialog, setIndicatorDialog] = useState<IndicatorInstance | null>(null)
   const [addingIndicator, setAddingIndicator] = useState(false)
   const appliedRestore = useRef<typeof rangeRestore>(null)
@@ -184,11 +170,12 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     () => drawingWorkspace.getDrawings(marketId, id),
   )
   const sharingEnabled = drawingWorkspace.isSharingEnabled(marketId)
-  const [drawingTool, setDrawingTool] = useState<DrawingTool>('select')
+  const lastSettingsRequest = useRef(0)
   const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
   const [levelDrafts, setLevelDrafts] = useState<Record<string, string>>({})
+  const [fullscreen, setFullscreen] = useState(false)
   const activeMarketKey = marketKey(marketId)
   timeframeRef.current = timeframe
   calendarRef.current = calendar
@@ -197,8 +184,12 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   useEffect(() => {
     setSelectedDrawingId(null)
     setPendingDrawingAnchors([])
-    setDrawingTool('select')
   }, [activeMarketKey, sharingEnabled])
+
+  useEffect(() => {
+    setPendingDrawingAnchors([])
+    setDrawingStatus(drawingTool === 'select' ? '' : drawingTool === 'polyline' ? 'Add points; press Enter to finish or Escape to cancel' : `Place ${requiredAnchorCountForTool(drawingTool)} anchor${requiredAnchorCountForTool(drawingTool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[drawingTool]}; press Escape to cancel`)
+  }, [drawingTool])
 
   useEffect(() => {
     if (!plotRef.current) return
@@ -211,6 +202,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         background: { color: '#10182a' },
         textColor: '#aab6cf',
         fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: '#1c2940' },
@@ -315,6 +307,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     return () => {
       indicatorController.dispose()
       indicatorControllerRef.current = null
+      setIndicatorPaneElements({})
       series.detachPrimitive(drawingPrimitive)
       drawingPrimitiveRef.current = null
       unsubscribe()
@@ -331,12 +324,37 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   }, [drawings, selectedDrawingId, timeframe, calendar, priceDisplay])
 
   useEffect(() => {
+    const panes = Object.values(indicatorPaneElements)
+    panes.forEach((pane) => pane.classList.add('finchart-indicator-pane'))
+    return () => panes.forEach((pane) => pane.classList.remove('finchart-indicator-pane'))
+  }, [indicatorPaneElements])
+
+  useEffect(() => {
+    const panel = plotRef.current?.closest('.chart-panel')
+    if (!panel) return
+    const onFullscreenChange = () => setFullscreen(document.fullscreenElement === panel)
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }, [])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest('dialog, input, select, textarea')) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        const panel = plotRef.current?.closest('.chart-panel')
+        const focusedPanel = document.activeElement instanceof Element ? document.activeElement.closest('.chart-panel') : null
+        if (panel && focusedPanel === panel) {
+          event.preventDefault()
+          undoDrawing()
+        }
+        return
+      }
       if (event.key === 'Escape') {
+        const panel = plotRef.current?.closest('.chart-panel')
+        if (panel && document.fullscreenElement === panel) void document.exitFullscreen()
         if (pendingDrawingAnchors.length > 0) setDrawingStatus('Drawing canceled')
         setPendingDrawingAnchors([])
-        setDrawingTool('select')
+        onDrawingToolChange('select')
         drawingDragRef.current = null
       } else if (event.key === 'Enter' && drawingTool === 'polyline') {
         if (pendingDrawingAnchors.length < 2) {
@@ -345,12 +363,12 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         }
         createDrawing('polyline', pendingDrawingAnchors)
         setPendingDrawingAnchors([])
-        setDrawingTool('select')
+        onDrawingToolChange('select')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [drawingTool, pendingDrawingAnchors])
+  }, [drawingTool, onDrawingToolChange, pendingDrawingAnchors])
 
   useEffect(() => {
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
@@ -384,10 +402,45 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   useEffect(() => {
     const controller = indicatorControllerRef.current
     if (!controller) return
+    let active = true
+    let retries = 0
+    let retryTimer = 0
     void controller.update(indicators, candlesRef.current, chartTimeOffset(calendarRef.current)).then((availability) => {
       if (indicatorControllerRef.current === controller) setIndicatorAvailability(availability)
-    })
+      const updatePaneElements = () => {
+        if (!active || indicatorControllerRef.current !== controller) return
+        const elements = Object.fromEntries(indicators.filter((indicator) => indicator.visible)
+          .map((indicator) => [indicator.id, controller.getPaneElement(indicator.id)])
+          .filter((entry): entry is [string, HTMLElement] => entry[1] !== null))
+        setIndicatorPaneElements(elements)
+        const hasMissingPane = indicators.some((indicator) => indicator.visible && !elements[indicator.id])
+        if (hasMissingPane && retries < 10) {
+          retries += 1
+          retryTimer = window.setTimeout(updatePaneElements, 50)
+        }
+      }
+      retryTimer = window.setTimeout(updatePaneElements, 0)
+    }).catch((error: unknown) => console.error('Indicator update failed', error))
+    return () => { active = false; window.clearTimeout(retryTimer) }
   }, [indicators, candles, calendar, timeframe, priceDisplay])
+
+  useEffect(() => {
+    const listeners = Object.entries(indicatorPaneElements).map(([indicatorId, pane]) => {
+      const selectIndicator = () => onIndicatorSelect(indicatorId)
+      pane.addEventListener('pointerdown', selectIndicator)
+      return () => pane.removeEventListener('pointerdown', selectIndicator)
+    })
+    return () => listeners.forEach((remove) => remove())
+  }, [indicatorPaneElements, onIndicatorSelect])
+
+  useEffect(() => {
+    if (!indicatorSettingsRequest || indicatorSettingsRequest.request === lastSettingsRequest.current) return
+    lastSettingsRequest.current = indicatorSettingsRequest.request
+    const indicator = indicators.find((item) => item.id === indicatorSettingsRequest.indicatorId && item.visible)
+    if (!indicator) return
+    setAddingIndicator(false)
+    setIndicatorDialog(indicator)
+  }, [indicatorSettingsRequest, indicators])
 
   function openAddIndicator() {
     let indicatorId: string
@@ -396,23 +449,15 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     setIndicatorDialog(createIndicatorInstance('sma', indicatorId))
   }
 
+  async function toggleFullscreen() {
+    const panel = plotRef.current?.closest('.chart-panel')
+    if (!panel) return
+    if (document.fullscreenElement === panel) await document.exitFullscreen()
+    else await panel.requestFullscreen()
+  }
+
   function updateIndicator(id: string, patch: Partial<IndicatorInstance>) {
     onIndicatorsChange(indicators.map((indicator) => indicator.id === id ? { ...indicator, ...patch } : indicator))
-  }
-
-  function removeIndicator(id: string) {
-    onIndicatorsChange(indicators.filter((indicator) => indicator.id !== id))
-    setIndicatorAvailability((current) => {
-      const next = { ...current }
-      delete next[id]
-      return next
-    })
-  }
-
-  function selectDrawingTool(tool: DrawingTool) {
-    setDrawingTool(tool)
-    setPendingDrawingAnchors([])
-    setDrawingStatus(tool === 'select' ? '' : tool === 'polyline' ? 'Add points; press Enter to finish or Escape to cancel' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
   }
 
   function refreshDrawings(status?: string) {
@@ -578,7 +623,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
             {availableTimeframes.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
-        <select aria-label={`Chart ${index} price display`} value={priceDisplay} onChange={(event) => onPriceDisplayChange(event.target.value as PriceDisplay)}>
+        <select className="chart-panel__price-display" aria-label={`Chart ${index} price display`} value={priceDisplay} onChange={(event) => onPriceDisplayChange(event.target.value as PriceDisplay)}>
           <option value="candlestick">Candlestick</option>
           <option value="line">Line</option>
           <option value="area">Area</option>
@@ -586,6 +631,13 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         <button type="button" className="chart-action" title="Add Indicator" aria-label={`Chart ${index} Add Indicator`} onClick={openAddIndicator}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 17l5-6 4 3 5-8 4 3M17 16v6m-3-3h6" /></svg>
           Indicators
+        </button>
+        <button type="button" className="icon-button chart-fullscreen" title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          aria-label={`${fullscreen ? 'Exit fullscreen' : 'Fullscreen'} Chart ${index}`} disabled={typeof document === 'undefined' || !document.fullscreenEnabled}
+          onClick={() => void toggleFullscreen()}>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {fullscreen ? <path d="M8 3v5H3m13-5v5h5M8 21v-5H3m13 5v-5h5" /> : <path d="M3 9V3h6M21 9V3h-6M3 15v6h6m12-6v6h-6" />}
+          </svg>
         </button>
         <button
           className="icon-button"
@@ -598,15 +650,14 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         </button>
       </header>
       <div className="chart-drawing-tools">
-        <button type="button" aria-label={`Undo Chart ${index} drawing`} disabled={!drawingWorkspace.canUndo(marketId, id)} onClick={undoDrawing}>Undo</button>
         <span role="status" aria-live="polite">{drawingStatus}</span>
       </div>
       <div className="chart-plot-row">
-        <DrawingToolbar chartIndex={index} tool={drawingTool} labels={DRAWING_TOOL_LABELS} onSelect={selectDrawingTool} />
       <div
         className="chart-plot"
         ref={plotRef}
-        role="img"
+        role="group"
+        tabIndex={0}
         aria-label={`${displaySymbol} ${timeframe} ${priceDisplay} chart`}
         data-drawing-count={drawings.length}
         onPointerDownCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerDown : undefined}
@@ -615,23 +666,16 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         onPointerCancelCapture={drawingTool !== 'select' || drawings.length > 0 ? () => { drawingDragRef.current = null } : undefined}
       />
       </div>
-      <div className="chart-indicators" data-testid={`chart-${index}-indicators`}>
-        {indicators.map((indicator) => {
-          const label = INDICATOR_OPTIONS.find((option) => option.kind === indicator.kind)?.label ?? indicator.kind
-          return (
-            <div className="chart-indicator" key={indicator.id} data-testid={`indicator-${indicator.id}`} data-kind={indicator.kind} data-visible={indicator.visible} data-output-ready={indicatorAvailability[indicator.id] ?? false}>
-              <strong>{label}</strong>
-              <button type="button" aria-label={`Settings Chart ${index} ${label}`} title="Indicator settings" onClick={() => {
-                setAddingIndicator(false)
-                setIndicatorDialog(indicator)
-              }}>⚙ Settings</button>
-              {!indicatorAvailability[indicator.id] && indicator.visible && <span className="chart-indicator__status" role="status">Waiting for history</span>}
-              <button type="button" aria-label={`${indicator.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateIndicator(indicator.id, { visible: !indicator.visible })}>{indicator.visible ? 'Hide' : 'Show'}</button>
-              <button type="button" aria-label={`Remove Chart ${index} ${label}`} onClick={() => removeIndicator(indicator.id)}>Remove</button>
-            </div>
+      {indicators.filter((indicator) => indicator.visible).map((indicator) => {
+          const pane = indicatorPaneElements[indicator.id]
+          if (!pane) return null
+          const paneOrder = indicators.filter((candidate) => candidate.visible && indicatorPaneElements[candidate.id] === pane).findIndex((candidate) => candidate.id === indicator.id)
+          return createPortal(
+            <div className="chart-indicator-overlay" key={indicator.id} style={{ top: `${5 + Math.max(0, paneOrder) * 30}px` }} data-testid={`indicator-${indicator.id}`} data-kind={indicator.kind} data-visible={indicator.visible} data-output-ready={indicatorAvailability[indicator.id] ?? false} data-selected={selectedIndicatorId === indicator.id}>
+              {!indicatorAvailability[indicator.id] && <span className="chart-indicator__status" role="status">Waiting for history</span>}
+            </div>, pane,
           )
         })}
-      </div>
       {drawings.length > 0 && <div className="chart-drawings" data-testid={`chart-${index}-drawings`}>
         {drawings.map((drawing, drawingIndex) => {
           const label = `${DRAWING_TOOL_LABELS[drawing.type]} ${drawingIndex + 1}`

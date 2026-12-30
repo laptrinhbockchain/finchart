@@ -59,16 +59,16 @@ For live smoke tests, record the provider, market, timeframe, date, result, and 
 | DRAW-01 | Place a trend line, drag an anchor, zoom, pan, and change timeframe. | The line remains anchored to its stored time and price coordinates. Undo restores the prior anchors. |
 | DRAW-02 | Draw on Binance BTC/USDT with sharing enabled, then disable sharing and edit a chart-local drawing. | Shared drawings appear on charts for the same instrument when enabled. Local edits remain isolated when disabled. OKX BTC/USDT never receives Binance drawings. |
 | DRAW-03 | Lock, hide, delete, and undo a drawing. | Locked drawings cannot be dragged, hidden drawings are not rendered, and undo restores the last supported action. |
-| STORE-01 | Save two named configurations with different layouts, timeframes, indicators, and drawing settings. Reopen each after a reload. | Each configuration restores its own settings and reloads the correct market data. |
-| STORE-02 | Edit a loaded configuration, switch away, duplicate, rename, delete, and explicitly overwrite another. | Autosave preserves the latest session. Named presets change only on explicit save or overwrite; deletion does not remove unrelated presets. |
+| STORE-01 | Change chart count, timeframes, indicators, drawings, price display, and visible range. Reload after autosave. | The latest workspace session restores without a manual Save action. |
+| STORE-02 | Inspect the workspace and Workspace management. | No named preset controls, manual Save control, or backup import/export controls are available. |
 | STORE-03 | Create, rename, reorder, and delete categories; place one instrument in two categories. | Membership and order persist after reload. Removing one membership does not delete the instrument or its other memberships. |
-| STORE-04 | Migrate an older schema and import an invalid backup. | Valid data migrates without loss. Invalid imports are rejected without modifying existing data. Backups exclude credentials. |
+| STORE-04 | Migrate an older local storage schema. | Valid local data migrates without loss. |
 
 ## End-to-end acceptance
 
 1. Open four charts for one instrument, synchronize time, and add different indicators.
-2. Draw and edit a shape, toggle sharing, and save a named configuration.
-3. Change venue and category, reopen the saved configuration, and reload the page.
+2. Draw and edit a shape, toggle sharing, reload, and verify the latest workspace restores automatically.
+3. Change venue and category, then reload and verify the current session restores automatically.
 4. Simulate a network interruption and verify visible status, reconnection, and backfill.
 5. Check that the interface remains usable with a documented dataset size, indicator count, and drawing count. Record browser, hardware, timings, and any observed bottleneck before setting a performance budget.
 
@@ -100,8 +100,8 @@ For live smoke tests, record the provider, market, timeframe, date, result, and 
 | API-05 | `ssiEquity.test.ts` stale cache and next-day missing-session cases | Passed against fixtures. Live SSI EOD access is blocked. |
 | IND-01–04 | `apps/web/src/charts/indicatorAdapter.test.ts` and indicator browser tests | Passed for SMA reference, changed open candle, missing data, insufficient warm-up, and chart isolation. |
 | DRAW-01–03 | `drawingModel.test.ts`, `drawingWorkspace.test.ts`, and drawing browser workflows | Passed for anchors, edits, sharing, lock/hide/delete/undo, measurements, and venue isolation. |
-| STORE-01–03 | `presetRepository.test.ts`, category repository/browser tests, preset browser flow | Passed for preset/session restore, explicit overwrite, and category persistence. |
-| STORE-04 | Dexie v1-to-v2 migration test and `backupRepository.test.ts` invalid/unsupported import cases | Passed; validation rejects before writes and replacement uses a single IndexedDB transaction. |
+| STORE-01–03 | `presetRepository.test.ts`, category repository/browser tests, workspace session browser flow | Passed for automatic session restore and category persistence. |
+| STORE-04 | Dexie v1-to-v2 migration test | Passed; existing category records remain available after migration. |
 
 Live checks and fixture checks are separate evidence. The dated public REST smoke does not establish long-term provider availability or prove live WebSocket recovery.
 

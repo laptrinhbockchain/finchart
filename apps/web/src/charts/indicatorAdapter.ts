@@ -90,14 +90,16 @@ function renderableResult(result: IndicatorResult, indicator: StandardIndicatorM
 }
 
 type RenderResource = {
+  paneIndex: number
   clear: () => void
   render: (instance: IndicatorInstance, candles: readonly Candle[], timeOffsetSeconds: number, isCurrent: () => boolean) => Promise<boolean>
 }
 
-function createLibraryResource(chart: IChartApi, mainSeries: ISeriesApi<SeriesType>): RenderResource {
+function createLibraryResource(chart: IChartApi, mainSeries: ISeriesApi<SeriesType>, paneIndex: number): RenderResource {
   let renderer: IndicatorRenderer | null = null
   let active = true
-  return {
+  const resource: RenderResource = {
+    paneIndex,
     clear() {
       active = false
       renderer?.clear()
@@ -114,18 +116,21 @@ function createLibraryResource(chart: IChartApi, mainSeries: ISeriesApi<SeriesTy
           ? { length: instance.length }
           : { fastLength: instance.fastLength, slowLength: instance.slowLength, signalLength: instance.signalLength }) as IndicatorResult
       const entry = renderableResult(result, loaded)
-      if (!renderer) renderer = new IndicatorRenderer(chart, { mainSeries, paneIndex: chart.panes().length })
+      resource.paneIndex = entry.overlay ? 0 : paneIndex
+      if (!renderer) renderer = new IndicatorRenderer(chart, { mainSeries, paneIndex })
       const plots = Object.fromEntries(Object.keys(result.plots).map((plotId) => [plotId, { color: instance.color }]))
       renderer.render(entry, result, bars, { plots, reuseSeries: true })
       return Object.values(result.plots).some((points) => points.some((point) => point.value !== null && Number.isFinite(point.value)))
     },
   }
+  return resource
 }
 
-function createVolumeResource(chart: IChartApi): RenderResource {
+function createVolumeResource(chart: IChartApi, paneIndex: number): RenderResource {
   let series: ISeriesApi<'Histogram'> | null = null
   let active = true
   return {
+    paneIndex,
     clear() {
       active = false
       const paneIndex = series ? chart.panes().findIndex((pane) => pane.getSeries().some((candidate) => candidate === series)) : -1
@@ -137,7 +142,6 @@ function createVolumeResource(chart: IChartApi): RenderResource {
       if (!isCurrent()) return false
       if (!active) return false
       if (!series) {
-        const paneIndex = chart.panes().length
         chart.addPane()
         series = chart.addSeries(HistogramSeries, { color: instance.color, priceLineVisible: false, lastValueVisible: false }, paneIndex)
       }
@@ -170,9 +174,10 @@ export class ChartIndicatorController {
       if (this.disposed || generation !== this.generation) return [instance.id, false] as const
       let resource = this.resources.get(instance.id)
       if (!resource) {
+        const paneIndex = this.chart.panes().length
         resource = instance.kind === 'volume'
-          ? createVolumeResource(this.chart)
-          : createLibraryResource(this.chart, this.mainSeries)
+          ? createVolumeResource(this.chart, paneIndex)
+          : createLibraryResource(this.chart, this.mainSeries, paneIndex)
         this.resources.set(instance.id, resource)
       }
       const available = await resource.render(instance, candles, timeOffsetSeconds, () => !this.disposed && generation === this.generation)
@@ -180,6 +185,11 @@ export class ChartIndicatorController {
     }))
     if (this.disposed || generation !== this.generation) return {}
     return Object.fromEntries(results)
+  }
+
+  getPaneElement(id: string): HTMLElement | null {
+    const resource = this.resources.get(id)
+    return resource ? this.chart.panes()[resource.paneIndex]?.getHTMLElement() ?? null : null
   }
 
   dispose(): void {

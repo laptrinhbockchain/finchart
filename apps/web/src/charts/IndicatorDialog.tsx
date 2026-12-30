@@ -39,6 +39,7 @@ export function IndicatorDialog({ chartIndex, initial, adding, onApply, onClose 
         <input type="number" min="1" step="1" required value={draft.length} onChange={(event) => changeNumber('length', event.target.value)} />
       </label>}
       <label>Color <input type="color" value={draft.color} onChange={(event) => setDraft({ ...draft, color: event.target.value })} /></label>
+      {!adding && <label>Visible <input type="checkbox" checked={draft.visible} onChange={(event) => setDraft({ ...draft, visible: event.target.checked })} /></label>}
       <div className="indicator-dialog__actions">
         <button type="button" onClick={onClose}>Cancel</button>
         <button type="submit">{adding ? 'Add' : 'Apply'}</button>

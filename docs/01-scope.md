@@ -7,7 +7,7 @@
 - Provide multiple drawing tools and allow drawing sharing across charts for the same instrument to be toggled.
 - Create multiple categories, each containing multiple symbols or pairs.
 - Crypto Spot markets from Binance, OKX, and Bybit. Update Vietnamese equities at the end of the day when the application opens.
-- Save, reopen, rename, duplicate, and delete multiple chart configurations.
+- Automatically save and restore the latest chart workspace session.
 
 ## Constraints and proposals
 

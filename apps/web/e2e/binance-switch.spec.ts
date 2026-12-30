@@ -23,9 +23,9 @@ test('keeps charts mounted when switching to Binance and history arrives', async
   await page.getByRole('button', { name: 'Management' }).click()
   await page.getByLabel('Data source').selectOption('binance')
   await page.getByRole('button', { name: 'Back to charts' }).click()
-  await expect(page.getByLabel('Symbol')).toHaveValue(JSON.stringify(['binance', 'spot', 'BTCUSDT']))
+  await expect(page.getByLabel('Symbol', { exact: true })).toHaveAttribute('data-market-key', JSON.stringify(['binance', 'spot', 'BTCUSDT']))
   await expect(page.getByTestId('chart-panel')).toHaveCount(4)
-  await expect(page.getByRole('img', { name: /BTC\/USDT .* candlestick chart/ })).toHaveCount(4)
+  await expect(page.getByRole('group', { name: /BTC\/USDT .* candlestick chart/ })).toHaveCount(4)
   await expect.poll(() => page.evaluate(async () => {
     if (!(await indexedDB.databases()).some((database) => database.name === 'finchart-binance-candles')) return 0
     return new Promise<number>((resolve, reject) => {

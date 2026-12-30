@@ -28,13 +28,13 @@ Build drawing tools using series primitives. The proposed tools include trend li
 
 ### Categories and storage
 
-Use IndexedDB as the proposed store for categories, layouts, timeframes, indicators, and drawings. Identify instruments by venue, market type, base and quote assets, or stock ticker to avoid collisions across venues. An instrument can belong to multiple categories. Provide versioned backup export and import.
+Use IndexedDB as the proposed store for categories, the latest workspace session, timeframes, indicators, and drawings. Identify instruments by venue, market type, base and quote assets, or stock ticker to avoid collisions across venues. An instrument can belong to multiple categories. Do not provide backup import or export controls.
 
 ### Saving and managing chart configurations
 
 Allow users to save, reopen, rename, duplicate, and delete multiple named chart configurations. Each configuration stores chart count and layout, instrument, each chart's timeframe, indicators and parameters, and synchronization settings. Drawings are stored per instrument or per chart according to the sharing mode.
 
-Automatically save the latest working session when it changes. Opening a saved configuration restores its settings and reloads market data. Changes to the current session update a named configuration only when the user explicitly overwrites it.
+Automatically save the latest working session when it changes and restore it after reload. Do not require named configurations or an explicit Save action.
 
 ### Data
 
@@ -82,9 +82,9 @@ Acceptance: drawings retain their time and price positions after zooming, pannin
 
 ### Stage 7. Categories and storage
 
-Create, rename, and delete categories, and add, remove, and reorder instruments. Save, reopen, rename, duplicate, delete, and explicitly overwrite named chart configurations. Automatically save the latest session. Propose backup and restore.
+Create, rename, and delete categories, and add, remove, and reorder instruments. Automatically save and restore the latest chart session without backup import or export controls.
 
-Acceptance: refreshing restores the current state. Save two configurations with different layouts and indicators and reopen each. Test empty categories, duplicate names, deletion, and older stored data.
+Acceptance: refreshing restores the current state, including its chart layout and indicators. Test empty categories and older stored data.
 
 ### Stage 8. Testing and completion
 

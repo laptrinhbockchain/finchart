@@ -4,7 +4,7 @@
 
 Use Node.js 24 and npm from the repository root. Install dependencies with `npm ci`, then install a Playwright browser once using `npx playwright install chromium`. Run the frontend with `npm run dev`; it listens on `http://localhost:5173`. Run `npm run dev:api` in a second terminal for market endpoints at `http://127.0.0.1:3001`.
 
-The API reads SSI variables from its process environment. Copy `.env.example` to ignored `.env`, set values only after account qualification and usage rights are verified, then run `set -a; . ./.env; set +a; npm run dev:api`. No secret values belong in the repository. The UI stores no provider credentials and the backup exporter allowlists only local settings stores.
+The API reads SSI variables from its process environment. Copy `.env.example` to ignored `.env`, set values only after account qualification and usage rights are verified, then run `set -a; . ./.env; set +a; npm run dev:api`. No secret values belong in the repository. The UI stores no provider credentials.
 
 ## Verification commands
 

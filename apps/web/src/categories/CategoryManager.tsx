@@ -118,37 +118,37 @@ export function CategoryManager({ catalog, catalogState, catalogMessage, onOpenI
 
   return (
     <details className="category-manager">
-      <summary>Categories <span>Organize instruments by venue and market</span></summary>
+      <summary>Watchlists <span>Organize and search saved instruments</span></summary>
       <div className="category-manager__content">
         <header className="category-manager__header">
-          <h2 id="category-manager-title">Categories</h2>
+          <h2 id="category-manager-title">Watchlists</h2>
         <form className="category-manager__create" onSubmit={(event) => { event.preventDefault(); void createCategory() }}>
           <label>
-            <span>New category</span>
-            <input aria-label="New category name" value={newCategoryName} disabled={creatingCategory} onChange={(event) => setNewCategoryName(event.target.value)} />
+            <span>New Watchlist</span>
+            <input aria-label="New Watchlist name" value={newCategoryName} disabled={creatingCategory} onChange={(event) => setNewCategoryName(event.target.value)} />
           </label>
-          <button type="submit" disabled={!newCategoryName.trim() || creatingCategory}>Create category</button>
+          <button type="submit" disabled={!newCategoryName.trim() || creatingCategory}>Create Watchlist</button>
         </form>
         </header>
 
       {error && <p className="category-manager__message category-manager__message--error" role="alert">{error}</p>}
       {status && <p className="category-manager__message" role="status">{status}</p>}
-      {loading ? <p role="status">Loading categories…</p> : categories.length === 0 ? <p className="category-manager__empty">No categories yet. Create one to start organizing instruments.</p> : <>
+      {loading ? <p role="status">Loading Watchlists…</p> : categories.length === 0 ? <p className="category-manager__empty">No Watchlists yet. Create one to start organizing instruments.</p> : <>
         <div className="category-manager__toolbar">
           <label>
-            <span>Selected category</span>
-            <select aria-label="Selected category" value={selectedCategoryId} onChange={(event) => { setSelectedCategoryId(event.target.value); setRenameDraft('') }}>
+            <span>Selected Watchlist</span>
+            <select aria-label="Selected Watchlist" value={selectedCategoryId} onChange={(event) => { setSelectedCategoryId(event.target.value); setRenameDraft('') }}>
               {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           </label>
           {selectedCategory && <label>
             <span>Rename category</span>
-            <input aria-label="Rename category" value={renameDraft || selectedCategory.name} onChange={(event) => setRenameDraft(event.target.value)} />
+            <input aria-label="Rename Watchlist" value={renameDraft || selectedCategory.name} onChange={(event) => setRenameDraft(event.target.value)} />
           </label>}
           {selectedCategory && <button type="button" onClick={() => void renameCategory(selectedCategory)} disabled={!(renameDraft || selectedCategory.name).trim()}>Rename</button>}
-          {selectedCategory && <button type="button" aria-label={`Delete category ${selectedCategory.name}`} onClick={() => void run(() => repository.remove(selectedCategory.id), `Deleted ${selectedCategory.name}`)}>Delete category</button>}
-          {selectedCategory && <button type="button" aria-label={`Move category ${selectedCategory.name} up`} onClick={() => categoryFor(selectedCategory, -1)} disabled={categories[0]?.id === selectedCategory.id}>Move category up</button>}
-          {selectedCategory && <button type="button" aria-label={`Move category ${selectedCategory.name} down`} onClick={() => categoryFor(selectedCategory, 1)} disabled={categories[categories.length - 1]?.id === selectedCategory.id}>Move category down</button>}
+          {selectedCategory && <button type="button" aria-label={`Delete Watchlist ${selectedCategory.name}`} onClick={() => void run(() => repository.remove(selectedCategory.id), `Deleted ${selectedCategory.name}`)}>Delete Watchlist</button>}
+          {selectedCategory && <button type="button" aria-label={`Move Watchlist ${selectedCategory.name} up`} onClick={() => categoryFor(selectedCategory, -1)} disabled={categories[0]?.id === selectedCategory.id}>Move Watchlist up</button>}
+          {selectedCategory && <button type="button" aria-label={`Move Watchlist ${selectedCategory.name} down`} onClick={() => categoryFor(selectedCategory, 1)} disabled={categories[categories.length - 1]?.id === selectedCategory.id}>Move Watchlist down</button>}
         </div>
 
         {selectedCategory && <>
@@ -169,7 +169,7 @@ export function CategoryManager({ catalog, catalogState, catalogMessage, onOpenI
             </ul>}
           </div>
           <div className="category-manager__members">
-            <h3>{selectedCategory.name} instruments</h3>
+            <h3>{selectedCategory.name} symbols</h3>
             {selectedCategory.instruments.length === 0 ? <p className="category-manager__empty">This category is empty.</p> : <ol>
               {selectedCategory.instruments.map((market, index) => <li key={marketKey(market)}>
                 <span>{marketLabel(market, catalog)}</span>
