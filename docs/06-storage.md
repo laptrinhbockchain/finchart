@@ -6,7 +6,7 @@ Each category has an ID, a name, a category position, an update time, and an ord
 
 ## Chart configurations
 
-Each configuration has an ID, name, schema version, and update time. It contains the layout of one to four charts, instrument, per-chart timeframes, indicators and parameters, drawing synchronization state, and drawing references. The latest session is stored separately. Drawing collections use stable market and scope keys and are independent from preset deletion.
+Each configuration has an ID, name, schema version, and update time. It contains the layout of one to four charts, instrument, per-chart timeframes, indicators and parameters, drawing synchronization state, and drawing references. Version 2 configurations also capture price displays, the visible time range and independent drawing snapshots. Version 1 configurations remain readable with default displays and range. The latest session is stored separately. Drawing collections use stable market and scope keys and are independent from preset deletion.
 
 Allow saving as a new configuration, reopening, renaming, duplicating, deleting, and overwriting with confirmation. Autosave the latest session separately from named configurations. Opening a saved configuration restores its settings and reloads market data.
 
@@ -20,4 +20,4 @@ Keep API credentials in the local Node.js service. Exclude credentials from back
 
 The separate `finchart-binance-candles` IndexedDB database stores closed Binance candles by market and timeframe. The workspace displays cached candles while refreshing from the last closed candle. Cache failures fall back to network requests. The cache is excluded from settings backups and is removed when browser site data is cleared.
 
-See the [workspace and layout plan](12-workspace-ui-and-layout-plan.md) for pending snapshot and migration work.
+See the [workspace and layout guide](12-workspace-ui-and-layout-plan.md) for the explicit Save and restore workflow.

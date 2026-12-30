@@ -4,6 +4,7 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
+  SeriesType,
   Time,
   UTCTimestamp,
 } from 'lightweight-charts'
@@ -203,7 +204,7 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
   private readonly view = new DrawingPaneView(this)
 
   constructor(
-    private readonly series: ISeriesApi<'Candlestick'>,
+    private readonly series: ISeriesApi<SeriesType>,
     private readonly getCalendar: () => 'UTC' | 'Asia/Ho_Chi_Minh',
   ) {}
 

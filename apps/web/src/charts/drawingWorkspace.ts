@@ -49,6 +49,13 @@ export class DrawingWorkspace {
     for (const listener of this.changeListeners) listener()
   }
 
+  restoreMarketCollections(market: MarketId, records: readonly DrawingCollectionRecord[]): void {
+    const key = marketKey(market)
+    const others = this.exportCollections().filter((record) => marketKey(record.market) !== key)
+    this.restoreCollections([...others, ...records.filter((record) => marketKey(record.market) === key)])
+    this.notify(key)
+  }
+
   isSharingEnabled(market: MarketId): boolean {
     return this.sharingByMarket.get(marketKey(market)) ?? true
   }

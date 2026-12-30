@@ -38,6 +38,27 @@ describe('PresetRepository', () => {
     expect(await database.categories.get(category.id)).toBeDefined()
   })
 
+  it('keeps explicit v2 layout snapshots independent of session edits and validates their fields', async () => {
+    const layout = {
+      ...config, schemaVersion: 2 as const,
+      charts: [{ ...config.charts[0]!, priceDisplay: 'line' as const }],
+      visibleRange: { from: 100, to: 200 },
+      drawingSnapshots: [],
+    }
+    const saved = await repository.save('Line layout', layout)
+    layout.visibleRange.to = 300
+    await repository.saveSession(layout)
+    expect((await repository.get(saved.id))?.config.visibleRange).toEqual({ from: 100, to: 200 })
+    expect((await repository.loadSession())?.visibleRange).toEqual({ from: 100, to: 300 })
+    await expect(repository.save('Invalid range', { ...layout, visibleRange: { from: 300, to: 100 } })).rejects.toThrow()
+    await expect(repository.save('Invalid display', { ...layout, charts: [{ ...layout.charts[0]!, priceDisplay: 'invalid' as never }] })).rejects.toThrow()
+    await expect(repository.save('Wrong market', { ...layout, drawingSnapshots: [{
+      id: 'bad', schemaVersion: 1, market: { ...config.market, symbol: 'ETH/USDT' },
+      scope: 'shared', drawings: [], updatedAt: 1,
+    }] })).rejects.toThrow()
+    expect((await repository.get(saved.id))?.config.schemaVersion).toBe(2)
+  })
+
   it('does not apply malformed or unsupported records', async () => {
     await database.workspace.put({ id: 'latest', schemaVersion: 2, updatedAt: Date.now(), config } as never)
     await database.presets.put({ id: 'future', name: 'Future', schemaVersion: 2, updatedAt: Date.now(), config } as never)

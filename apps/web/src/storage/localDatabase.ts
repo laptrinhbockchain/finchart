@@ -12,12 +12,18 @@ export type CategoryRecord = {
   updatedAt: number
 }
 
+export type PriceDisplay = 'candlestick' | 'line' | 'area'
+export type VisibleRange = { from: number; to: number }
+
 export type WorkspaceConfig = {
-  schemaVersion: 1
+  schemaVersion: 1 | 2
   market: MarketId
-  charts: { id: string; timeframe: Timeframe; indicators: IndicatorInstance[] }[]
+  charts: { id: string; timeframe: Timeframe; indicators: IndicatorInstance[]; priceDisplay?: PriceDisplay }[]
   drawingSharing: boolean
   drawingReferences: { sharedId: string; localIdsByChart: Record<string, string> }
+  visibleRange?: VisibleRange | null
+  drawingSnapshots?: DrawingCollectionRecord[]
+  activeLayoutId?: string
 }
 export type ChartPresetRecord = { id: string; name: string; schemaVersion: 1; updatedAt: number; config: WorkspaceConfig }
 export type WorkspaceSessionRecord = { id: 'latest'; schemaVersion: 1; updatedAt: number; config: WorkspaceConfig }

@@ -1,4 +1,4 @@
-import { HistogramSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts'
+import { HistogramSeries, type IChartApi, type ISeriesApi, type SeriesType, type UTCTimestamp } from 'lightweight-charts'
 import { IndicatorRenderer, type RenderableIndicator } from 'lightweight-charts-indicators/render'
 import type { Bar, IndicatorResult } from 'oakscriptjs'
 import type { Candle } from '@finchart/domain'
@@ -94,7 +94,7 @@ type RenderResource = {
   render: (instance: IndicatorInstance, candles: readonly Candle[], timeOffsetSeconds: number, isCurrent: () => boolean) => Promise<boolean>
 }
 
-function createLibraryResource(chart: IChartApi, mainSeries: ISeriesApi<'Candlestick'>): RenderResource {
+function createLibraryResource(chart: IChartApi, mainSeries: ISeriesApi<SeriesType>): RenderResource {
   let renderer: IndicatorRenderer | null = null
   let active = true
   return {
@@ -153,7 +153,7 @@ export class ChartIndicatorController {
   private generation = 0
   private disposed = false
 
-  constructor(private readonly chart: IChartApi, private readonly mainSeries: ISeriesApi<'Candlestick'>) {}
+  constructor(private readonly chart: IChartApi, private readonly mainSeries: ISeriesApi<SeriesType>) {}
 
   async update(instances: readonly IndicatorInstance[], candles: readonly Candle[], timeOffsetSeconds: number): Promise<Record<string, boolean>> {
     const generation = ++this.generation

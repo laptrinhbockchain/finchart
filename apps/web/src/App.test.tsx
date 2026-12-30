@@ -7,7 +7,7 @@ describe('FinChart chart workspace', () => {
     const page = renderToStaticMarkup(<App />)
 
     expect(page).toContain('FinChart')
-    expect(page).toContain('Chart workspace')
+    expect(page).toContain('Workspace navigation')
     expect(page.match(/data-testid="chart-panel"/g)).toHaveLength(4)
     expect(page.match(/class="chart-panel__symbol">BTC\/USDT/g)).toHaveLength(4)
     expect(page).toContain('Chart 1 timeframe')

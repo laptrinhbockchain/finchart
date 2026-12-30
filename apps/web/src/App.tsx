@@ -6,12 +6,14 @@ import { DrawingWorkspace } from './charts/drawingWorkspace'
 import { SyncCoordinator } from './charts/syncCoordinator'
 import { TIMEFRAMES } from './charts/timeframes'
 import { PresetRepository } from './storage/presetRepository'
-import { localDatabase, type ChartPresetRecord, type WorkspaceConfig } from './storage/localDatabase'
+import { localDatabase, type ChartPresetRecord, type CategoryRecord, type PriceDisplay, type VisibleRange, type WorkspaceConfig } from './storage/localDatabase'
+import { CategoryRepository } from './storage/categoryRepository'
+import { INITIAL_VISIBLE_RANGE } from './charts/fixtures'
 import { type IndicatorInstance } from './charts/indicatorAdapter'
 import { BackupManager } from './storage/BackupManager'
 import { binanceCandleCache, loadBinanceHistory } from './storage/binanceCandleCache'
 
-type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[] }
+type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[]; priceDisplay?: PriceDisplay }
 type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
 type StreamCandle = { type: 'candle'; subscriptionId: string; timeframe: Timeframe; candle: Candle }
 type StreamError = { type: 'error'; error?: { message?: string } }
@@ -42,6 +44,15 @@ function App() {
   const [selectedPresetId, setSelectedPresetId] = useState('')
   const [presetName, setPresetName] = useState('')
   const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [managementOpen, setManagementOpen] = useState(false)
+  const [categories, setCategories] = useState<CategoryRecord[]>([])
+  const [categoryId, setCategoryId] = useState('')
+  const [activeLayoutId, setActiveLayoutId] = useState('')
+  const [layoutMessage, setLayoutMessage] = useState<{ text: string; error: boolean } | null>(null)
+  const [rangeRestore, setRangeRestore] = useState<{ range: VisibleRange } | null>(null)
+  const [rangeRevision, setRangeRevision] = useState(0)
+  const currentRange = useRef<VisibleRange | null>(INITIAL_VISIBLE_RANGE)
+  const rangeTimer = useRef<number | undefined>(undefined)
   const [coordinator] = useState(() => new SyncCoordinator())
   const [drawingWorkspace] = useState(() => new DrawingWorkspace())
   const [drawingSharingRevision, setDrawingSharingRevision] = useState(0)
@@ -59,6 +70,7 @@ function App() {
   const nextChartId = useRef(5)
   const pendingCategoryMarket = useRef<MarketId | null>(null)
   const presetRepository = useMemo(() => new PresetRepository(), [])
+  const categoryRepository = useMemo(() => new CategoryRepository(), [])
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
@@ -70,7 +82,7 @@ function App() {
     return {
       venue: source === 'sample' ? 'sample' : selectedVenue,
       marketType: source === 'sample' ? 'spot' : selectedMarketType,
-      symbol: source === 'sample' ? 'BTC/USDT' : selectedMarketId || (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT'),
+      symbol: source === 'sample' ? 'BTC/USDT' : selectedMarketId.split(':').slice(2).join(':') || (selectedVenue === 'okx' ? 'BTC-USDT' : 'BTCUSDT'),
     }
   }, [selectedMarket, selectedMarketId, selectedMarketType, selectedVenue, source])
 
@@ -87,6 +99,12 @@ function App() {
         const restoredSource: Source = session.market.venue === 'sample' ? 'sample' : session.market.venue === 'okx' ? 'okx' : session.market.venue === 'bybit' ? 'bybit' : session.market.venue === 'ssi' ? 'ssi-equity' : 'binance'
         setSource(restoredSource)
         setCharts(session.charts)
+        setActiveLayoutId(session.activeLayoutId ?? '')
+        if (session.schemaVersion === 2) {
+          drawingWorkspace.restoreMarketCollections(session.market, session.drawingSnapshots ?? [])
+          currentRange.current = session.visibleRange ?? null
+          setRangeRestore({ range: session.visibleRange ?? INITIAL_VISIBLE_RANGE })
+        }
         drawingWorkspace.setSharingEnabled(session.market, session.drawingSharing)
         if (restoredSource === 'sample') setSelectedMarketId('')
         else {
@@ -111,21 +129,27 @@ function App() {
   }, [drawingWorkspace, presetRepository])
 
   useEffect(() => {
+    const refresh = () => { void categoryRepository.list().then((items) => {
+      setCategories(items)
+      setCategoryId((id) => items.some((item) => item.id === id) ? id : '')
+    }) }
+    refresh()
+    window.addEventListener('finchart-storage-imported', refresh)
+    return () => window.removeEventListener('finchart-storage-imported', refresh)
+  }, [categoryRepository, managementOpen])
+
+  useEffect(() => () => window.clearTimeout(rangeTimer.current), [])
+
+  useEffect(() => {
     if (!workspaceReady) return
-    const config: WorkspaceConfig = {
-      schemaVersion: 1,
-      market: marketId,
-      charts,
-      drawingSharing: drawingWorkspace.isSharingEnabled(marketId),
-      drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) },
-    }
+    const config = currentConfig()
     const timeout = window.setTimeout(() => {
-      void presetRepository.saveSession(config)
       const collections = drawingWorkspace.exportCollections()
-      void localDatabase.drawings.bulkPut(collections)
+      void Promise.all([presetRepository.saveSession(config), localDatabase.drawings.bulkPut(collections)])
+        .catch(() => setLayoutMessage({ text: 'Could not save the working session locally.', error: true }))
     }, 400)
     return () => window.clearTimeout(timeout)
-  }, [charts, drawingSharingRevision, drawingWorkspace, marketId, presetRepository, workspaceReady])
+  }, [charts, drawingSharingRevision, drawingWorkspace, marketId, presetRepository, workspaceReady, rangeRevision, activeLayoutId])
 
   useEffect(() => drawingWorkspace.subscribeChanges(() => setDrawingSharingRevision((revision) => revision + 1)), [drawingWorkspace])
 
@@ -332,28 +356,55 @@ function App() {
   }
 
   function currentConfig(): WorkspaceConfig {
-    return { schemaVersion: 1, market: marketId, charts, drawingSharing: drawingWorkspace.isSharingEnabled(marketId), drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) } }
+    return {
+      schemaVersion: 2, market: marketId,
+      charts: charts.map((chart) => ({ ...chart, priceDisplay: chart.priceDisplay ?? 'candlestick' })),
+      drawingSharing: drawingWorkspace.isSharingEnabled(marketId),
+      drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) },
+      visibleRange: currentRange.current,
+      drawingSnapshots: drawingWorkspace.exportCollections().filter((record) => marketKey(record.market) === marketKey(marketId)),
+      activeLayoutId,
+    }
   }
 
   async function refreshPresets() { setPresets(await presetRepository.list()) }
 
   async function savePreset() {
-    const record = await presetRepository.save(presetName, currentConfig())
-    setSelectedPresetId(record.id)
-    await refreshPresets()
+    try {
+      const record = await presetRepository.save(presetName, currentConfig())
+      setSelectedPresetId(record.id)
+      setActiveLayoutId(record.id)
+      await refreshPresets()
+      setLayoutMessage({ text: 'Layout saved.', error: false })
+    } catch (error) {
+      setLayoutMessage({ text: error instanceof Error ? error.message : 'Could not save layout.', error: true })
+    }
   }
 
   async function openPreset(id: string) {
     const preset = await presetRepository.get(id)
     if (!preset) return
     const config = preset.config
+    setActiveLayoutId(id)
+    setManagementOpen(false)
+    setSelectedPresetId(id)
     setCharts(config.charts)
+    nextChartId.current = Math.max(5, ...config.charts.map((chart) => Number(chart.id.replace('chart-', '')) + 1))
+    currentRange.current = config.visibleRange ?? null
+    setRangeRestore({ range: config.visibleRange ?? INITIAL_VISIBLE_RANGE })
+    if (config.schemaVersion === 2) {
+      drawingWorkspace.restoreMarketCollections(config.market, config.drawingSnapshots ?? [])
+      await localDatabase.transaction('rw', localDatabase.drawings, async () => {
+        await localDatabase.drawings.filter((record) => marketKey(record.market) === marketKey(config.market)).delete()
+        if (config.drawingSnapshots?.length) await localDatabase.drawings.bulkPut(config.drawingSnapshots)
+      })
+    }
     drawingWorkspace.setSharingEnabled(config.market, config.drawingSharing)
     const restoredSource: Source = config.market.venue === 'sample' ? 'sample' : config.market.venue === 'okx' ? 'okx' : config.market.venue === 'bybit' ? 'bybit' : config.market.venue === 'ssi' ? 'ssi-equity' : 'binance'
     setSource(restoredSource)
     if (restoredSource === 'sample') setSelectedMarketId('')
     else {
-      pendingCategoryMarket.current = config.market
+      pendingCategoryMarket.current = marketsLoaded && markets.some((item) => marketKey(item.id) === marketKey(config.market)) ? null : config.market
       setSelectedMarketId(`${config.market.venue}:${config.market.marketType}:${config.market.symbol}`)
     }
   }
@@ -364,6 +415,24 @@ function App() {
     if (!selected) return
     await presetRepository.save(selected.name, currentConfig(), selected.id)
     await refreshPresets()
+  }
+
+  async function saveLayout() {
+    try {
+      const existing = presets.find((preset) => preset.id === activeLayoutId)
+      if (existing) await presetRepository.save(existing.name, currentConfig(), existing.id)
+      else {
+        const name = window.prompt('Layout name')
+        if (!name?.trim()) return
+        const record = await presetRepository.save(name, currentConfig())
+        setActiveLayoutId(record.id)
+        setSelectedPresetId(record.id)
+      }
+      await refreshPresets()
+      setLayoutMessage({ text: 'Layout saved.', error: false })
+    } catch (error) {
+      setLayoutMessage({ text: error instanceof Error ? error.message : 'Could not save layout.', error: true })
+    }
   }
 
   async function renamePreset() {
@@ -382,11 +451,14 @@ function App() {
   async function deletePreset() {
     if (!selectedPresetId || !window.confirm('Delete this preset?')) return
     await presetRepository.remove(selectedPresetId)
+    if (activeLayoutId === selectedPresetId) setActiveLayoutId('')
     setSelectedPresetId('')
     await refreshPresets()
   }
 
   function openCategoryInstrument(market: MarketId) {
+    setManagementOpen(false)
+    if (market.venue === 'sample') { setSource('sample'); return }
     const nextSource: Source = market.venue === 'okx' ? 'okx' : market.venue === 'bybit' ? 'bybit' : market.venue === 'ssi' ? 'ssi-equity' : 'binance'
     const targetId = `${market.venue}:${market.marketType}:${market.symbol}`
     if (nextSource === source && marketsLoaded && markets.some((item) => marketKey(item.id) === marketKey(market))) {
@@ -397,20 +469,68 @@ function App() {
     setSource(nextSource)
   }
 
+  const selectedCategory = categories.find((category) => category.id === categoryId)
+  const symbols: MarketId[] = selectedCategory ? selectedCategory.instruments
+    : source === 'sample' ? [{ venue: 'sample', marketType: 'spot', symbol: 'BTC/USDT' }] : markets.map((market) => market.id)
+  const managementDialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = managementDialog.current
+    if (managementOpen && !dialog?.open) dialog?.showModal()
+    else if (!managementOpen && dialog?.open) dialog.close()
+  }, [managementOpen])
+
   return (
     <main className="workspace">
       <header className="workspace__header">
-        <div className="workspace__brand-block">
-          <div className="brand" aria-label="FinChart">
-            <span className="brand__mark" aria-hidden="true"><span /><span /><span /></span>
-            <span>FinChart</span>
-          </div>
-          <div>
-            <h1>Chart workspace</h1>
-            <p>Compare one market across timeframes</p>
-          </div>
+        <div className="brand" aria-label="FinChart">
+          <span className="brand__mark" aria-hidden="true"><span /><span /><span /></span>
+          <span>FinChart</span>
         </div>
-        <div className="workspace__actions">
+        <span className={`data-badge data-badge--${sourceStatus.status}`} role="status" aria-live="polite"><span /> {sourceStatus.message}</span>
+        <nav className="workspace__navigation" aria-label="Workspace navigation">
+          <label>Layout
+            <select aria-label="Layout" value={activeLayoutId} onChange={(event) => {
+              if (event.target.value) void openPreset(event.target.value)
+              else setActiveLayoutId('')
+            }}>
+              <option value="">Working session</option>
+              {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => void saveLayout()}>Save</button>
+          <button type="button" onClick={() => setManagementOpen(true)}>Management</button>
+          {layoutMessage && <span role={layoutMessage.error ? 'alert' : 'status'}>{layoutMessage.text}</span>}
+        </nav>
+      </header>
+      <div className="workspace__selection" aria-label="Chart selection">
+        <label>Category
+          <select aria-label="Chart category" value={categoryId} onChange={(event) => {
+            const id = event.target.value
+            setCategoryId(id)
+            const first = categories.find((category) => category.id === id)?.instruments[0]
+            if (first) openCategoryInstrument(first)
+          }}>
+            <option value="">All current source</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
+        </label>
+        <label>Symbol
+          <select aria-label="Symbol" value={symbols.some((market) => marketKey(market) === marketKey(marketId)) ? marketKey(marketId) : ''}
+            onChange={(event) => {
+              const market = symbols.find((item) => marketKey(item) === event.target.value)
+              if (market) openCategoryInstrument(market)
+            }} disabled={!symbols.length}>
+            <option value="" disabled>{symbols.length ? 'Select symbol' : 'No instruments'}</option>
+            {symbols.map((market) => <option key={marketKey(market)} value={marketKey(market)}>{market.symbol} · {market.venue} {market.marketType}</option>)}
+          </select>
+        </label>
+        <button className="add-button" type="button" disabled={charts.length >= 4} onClick={addChart}>
+          <span aria-hidden="true">+</span> Add chart
+        </button>
+      </div>
+      <dialog ref={managementDialog} className="workspace-management" aria-label="Workspace management" onCancel={() => setManagementOpen(false)}>
+        <header><h1>Workspace management</h1><button type="button" onClick={() => setManagementOpen(false)}>Back to charts</button></header>
+        <div className="workspace-management__content">
           <label className="source-select">
             <span>Data source</span>
             <select aria-label="Data source" value={source} onChange={(event) => {
@@ -430,26 +550,12 @@ function App() {
             <input aria-label="Preset name" value={presetName} onChange={(event) => setPresetName(event.target.value)} placeholder="Preset name" />
             <button type="button" onClick={savePreset}>Save as</button>
             <button type="button" disabled={!selectedPresetId} onClick={() => void openPreset(selectedPresetId)}>Open</button>
-            <button type="button" disabled={!selectedPresetId} onClick={() => void overwritePreset()}>Overwrite</button>
+            <button type="button" disabled={!selectedPresetId} onClick={() => void overwritePreset()}>Save selected layout</button>
             <button type="button" disabled={!selectedPresetId} onClick={() => void renamePreset()}>Rename</button>
             <button type="button" disabled={!selectedPresetId} onClick={() => void duplicatePreset()}>Duplicate</button>
             <button type="button" disabled={!selectedPresetId} onClick={() => void deletePreset()}>Delete</button>
           </div>
           <BackupManager />
-          {source !== 'sample' && (
-            <label className="source-select">
-              <span>{selectedSourceLabel} instrument</span>
-              <select
-                aria-label={`${selectedSourceLabel} instrument`}
-                value={selectedMarketId}
-                disabled={markets.length === 0}
-                onChange={(event) => setSelectedMarketId(event.target.value)}
-              >
-                {markets.length === 0 && <option value="">No available instruments</option>}
-                {markets.map((market) => <option key={idForMarket(market)} value={idForMarket(market)}>{market.displayName} ({market.id.symbol})</option>)}
-              </select>
-            </label>
-          )}
           <label className="source-select">
             <span>Drawing sharing</span>
             <select aria-label="Drawing sharing" value={drawingWorkspace.isSharingEnabled(marketId) ? 'shared' : 'local'} onChange={(event) => {
@@ -460,20 +566,14 @@ function App() {
               <option value="local">Chart-specific</option>
             </select>
           </label>
-          <span className={`data-badge data-badge--${sourceStatus.status}`} role="status" aria-live="polite">
-            <span /> {sourceStatus.message}
-          </span>
-          <button className="add-button" type="button" disabled={charts.length >= 4} onClick={addChart}>
-            <span aria-hidden="true">+</span> Add chart
-          </button>
-        </div>
-      </header>
       <CategoryManager
         catalog={markets}
         catalogState={source === 'sample' ? 'unavailable' : marketsLoaded ? 'ready' : sourceStatus.status === 'error' || sourceStatus.status === 'blocked' ? 'error' : 'loading'}
         catalogMessage={sourceStatus.message}
         onOpenInstrument={openCategoryInstrument}
       />
+        </div>
+      </dialog>
       {source !== 'sample' && (sourceStatus.status === 'error' || sourceStatus.status === 'blocked') && sourceStatus.message && (
         <p className="source-error" role="alert">{sourceStatus.message}</p>
       )}
@@ -488,6 +588,14 @@ function App() {
             drawingWorkspace={drawingWorkspace}
             timeframe={chart.timeframe}
             indicators={chart.indicators}
+            priceDisplay={chart.priceDisplay ?? 'candlestick'}
+            onPriceDisplayChange={(priceDisplay) => setCharts((current) => current.map((item) => item.id === chart.id ? { ...item, priceDisplay } : item))}
+            rangeRestore={rangeRestore}
+            onRangeChange={(range) => {
+              currentRange.current = range
+              window.clearTimeout(rangeTimer.current)
+              rangeTimer.current = window.setTimeout(() => setRangeRevision((revision) => revision + 1), 600)
+            }}
             onIndicatorsChange={(indicators) => setCharts((current) => current.map((item) => item.id === chart.id ? { ...item, indicators } : item))}
             availableTimeframes={source === 'ssi-equity' ? EQUITY_TIMEFRAMES : TIMEFRAMES}
             calendar={source === 'ssi-equity' ? 'Asia/Ho_Chi_Minh' : 'UTC'}

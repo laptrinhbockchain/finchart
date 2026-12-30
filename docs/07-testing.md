@@ -107,4 +107,4 @@ Live checks and fixture checks are separate evidence. The dated public REST smok
 
 ## Planned workspace acceptance checks
 
-The [workspace plan](12-workspace-ui-and-layout-plan.md) lists the pending UI and layout checks. Verify per-chart indicator popups, price display switching, drawing icons, independent saved snapshots, legacy imports, and viewport resizing. Preserve the Binance source-switch and cache regression tests.
+The [workspace guide](12-workspace-ui-and-layout-plan.md) describes the delivered UI and layout workflow. Browser coverage in workspace.spec.ts exercises per-chart indicator dialogs, validation, price displays, drawing icons, independent layouts, category selection and viewport resizing. binance-switch.spec.ts covers source switching and the IndexedDB cache with fixture responses. Layout validation and legacy compatibility are covered by the storage tests.

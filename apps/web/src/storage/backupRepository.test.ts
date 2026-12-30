@@ -44,6 +44,21 @@ describe('BackupRepository', () => {
     expect(await database.drawings.get('drawings-1')).toBeDefined()
   })
 
+  it('round-trips v2 layouts alongside legacy presets', async () => {
+    const layout: WorkspaceConfig = {
+      ...config, schemaVersion: 2,
+      charts: [{ ...config.charts[0]!, priceDisplay: 'area' }],
+      visibleRange: { from: 100, to: 200 },
+      drawingSnapshots: [{ id: 'shared-snapshot', schemaVersion: 1, market, scope: 'shared', drawings: [], updatedAt: 1 }],
+    }
+    await presets.save('Legacy', config, 'legacy')
+    await presets.save('Area', layout, 'area')
+    const backup = await backups.exportBackup()
+    await backups.importBackup(JSON.parse(JSON.stringify(backup)), 'replace')
+    expect((await presets.get('area'))?.config).toEqual(layout)
+    expect((await presets.get('legacy'))?.config).toEqual(config)
+  })
+
   it('merges with documented same-ID replacement and replaces all stores in replace mode', async () => {
     await categories.create('Current')
     await presets.save('Old name', config, 'same-preset')

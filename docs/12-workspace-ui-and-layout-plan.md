@@ -1,6 +1,6 @@
 # Kế hoạch giao diện và Layout FinChart
 
-Tài liệu tổng hợp yêu cầu đã trao đổi và thứ tự triển khai. Change tương ứng nằm tại [trading-workspace-ui-and-layouts](../openspec/changes/trading-workspace-ui-and-layouts/proposal.md). Phần giao diện và Layout vẫn chờ triển khai.
+Tài liệu tổng hợp yêu cầu đã trao đổi và thứ tự triển khai. Change tương ứng nằm tại [trading-workspace-ui-and-layouts](../openspec/changes/trading-workspace-ui-and-layouts/proposal.md). Các điều khiển và Layout đã được triển khai trong workspace. Change OpenSpec lưu tiêu chí và trạng thái kiểm tra.
 
 ## Yêu cầu giao diện
 
@@ -23,8 +23,8 @@ Tài liệu tổng hợp yêu cầu đã trao đổi và thứ tự triển khai
 
 | Vấn đề | Trạng thái | Việc cần làm |
 |---|---|---|
-| Thanh trên quá nhiều nút, tham số chỉ báo và công cụ vẽ chiếm diện tích | Chưa xử lý | Tách quản lý, dùng popup và icon, kiểm tra kích thước màn hình |
-| Preset chỉ lưu tham chiếu nét vẽ và chưa lưu vùng thời gian hoặc kiểu giá | Chưa đáp ứng Layout đầy đủ | Lưu bản chụp độc lập, kiểm tra mở lại hai Layout và dữ liệu cũ |
+| Thanh trên quá nhiều nút, tham số chỉ báo và công cụ vẽ chiếm diện tích | Đã triển khai | Quản lý riêng, popup chỉ báo, icon vẽ và bố cục theo viewport |
+| Preset chỉ lưu tham chiếu nét vẽ và chưa lưu vùng thời gian hoặc kiểu giá | Đã triển khai | Layout phiên bản 2 lưu bản chụp độc lập; đọc preset phiên bản 1 với giá trị mặc định |
 | Chọn Binance làm chart biến mất, console báo `Value is null` khi đồng bộ | Đã sửa ở `e199b43` | Giữ kiểm tra time scale rỗng và test chuyển nguồn |
 | Nến Binance tải lại sau mỗi lần mở | Đã xử lý ở `e199b43` | Cache nến đóng trong IndexedDB, tải phần mới và giữ dữ liệu cũ khi refresh lỗi |
 
@@ -39,3 +39,19 @@ Cache `finchart-binance-candles` nằm trong trình duyệt theo origin, không 
 5. Chạy test, typecheck, build và E2E. Kiểm tra Binance thực tế khi có kết nối, ghi riêng phần bị chặn bởi nhà cung cấp.
 
 Chi tiết từng đầu việc và tiêu chí kiểm tra nằm trong [tasks.md](../openspec/changes/trading-workspace-ui-and-layouts/tasks.md).
+
+## Sử dụng
+
+- Chọn Category và Symbol trên thanh chọn, hoặc dùng danh sách nguồn hiện tại khi không chọn danh mục. Chọn Management để đổi nguồn, quản lý danh mục, sao lưu và thiết lập chia sẻ nét vẽ.
+- Trên mỗi chart, chọn Candlestick, Line hoặc Area. Bấm Indicators để thêm chỉ báo và đặt tham số. Bấm Settings trên chỉ báo để sửa và Apply.
+- Dùng thanh icon bên trái chart để chọn công cụ vẽ. Di chuột để xem tên công cụ. Có thể dùng Tab và Enter để chọn. Undo hoàn tác thao tác vẽ.
+- Bấm Save trên thanh Layout để lưu. Khi chưa có Layout, nhập tên. Chọn Working session để tạo Layout khác từ trạng thái hiện tại. Chọn tên Layout để mở bản đã lưu. Các chỉnh sửa chỉ cập nhật Layout khi bấm Save. Phiên làm việc gần nhất tự lưu riêng.
+- Layout lưu nguồn và symbol, thứ tự chart, timeframe, kiểu giá, chỉ báo, nét vẽ và vùng thời gian. Vùng thời gian được giới hạn theo dữ liệu hiện có khi mở. Preset cũ dùng Candlestick và vùng mặc định.
+
+## Kết quả kiểm tra
+
+- Kiểm thử đơn vị, kiểm tra kiểu, build và kiểm thử trình duyệt bằng Chrome được chạy qua `npm run verify` với `PLAYWRIGHT_CHANNEL=chrome`.
+- Kiểm tra OpenSpec bằng `openspec validate trading-workspace-ui-and-layouts --strict`.
+- API cục bộ trả HTTP 200 và hai nến lịch sử ngày cho Binance BTCUSDT, OKX BTC-USDT và Bybit BTCUSDT. Kiểm tra này không xác nhận khả năng phục hồi WebSocket khi mất kết nối.
+- SSI vẫn bị chặn do chưa xác minh thông tin đăng nhập, quyền dữ liệu, phạm vi sàn và quy ước điều chỉnh giá. Các bài kiểm thử dùng dữ liệu mẫu không xác nhận dữ liệu SSI trực tiếp.
+- Build có cảnh báo kích thước chunk JavaScript vượt 500 kB sau minify.

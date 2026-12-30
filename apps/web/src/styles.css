@@ -267,3 +267,131 @@ button, select { font: inherit; }
   .chart-panel__timeframe { gap: 4px; }
   .chart-plot { height: 260px; }
 }
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 8px;
+}
+.workspace__header, .workspace__selection, .workspace__navigation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workspace__header, .workspace__selection {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 6px 8px;
+}
+.workspace__header { justify-content: space-between; border-bottom: 1px solid #24314a; }
+.workspace__selection { flex-wrap: wrap; }
+.workspace__selection label, .workspace__navigation label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #aab6cf;
+  font-size: 12px;
+}
+.workspace__selection select, .workspace__navigation select, .chart-panel__header select {
+  max-width: min(250px, 65vw);
+  padding: 5px 8px;
+}
+.workspace__navigation button, .chart-action, .indicator-dialog button, .workspace-management button {
+  border: 1px solid #2a3954;
+  border-radius: 6px;
+  background: #131d30;
+  color: #dce5f7;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.workspace-management {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: clamp(12px, 3vw, 36px);
+  background: #0a0f1b;
+  color: #edf2ff;
+}
+.workspace-management header, .workspace-management__content {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.workspace-management header { justify-content: space-between; }
+.workspace-management__content { align-items: flex-start; flex-direction: column; margin-top: 20px; }
+.workspace-management .category-manager { margin: 0; }
+.workspace-management .backup-manager__preview { position: static; }
+.chart-grid {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  gap: 8px;
+  grid-auto-rows: minmax(250px, 1fr);
+}
+.chart-panel { display: flex; flex-direction: column; min-height: 250px; border-radius: 6px; }
+.chart-panel__header { min-height: 38px; gap: 6px; padding: 4px 8px; flex-wrap: wrap; }
+.chart-action { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 4px 6px; }
+.chart-drawing-tools { min-height: 22px; padding: 2px 6px; }
+.chart-plot-row { position: relative; flex: 1; min-height: 175px; }
+.chart-plot-row .chart-plot { width: calc(100% - 34px); height: 100%; margin-left: 34px; position: absolute; }
+.drawing-toolbar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-right: 1px solid #24314a;
+}
+.drawing-toolbar button {
+  flex: 0 0 28px;
+  width: 28px;
+  display: grid;
+  place-items: center;
+  color: #aab6cf;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.drawing-toolbar button:hover, .drawing-toolbar button[aria-pressed="true"] {
+  color: #9db3ff;
+  background: #1c2940;
+  border-color: #354968;
+}
+.chart-indicators:empty { display: none; }
+.indicator-dialog {
+  width: min(380px, calc(100vw - 24px));
+  border: 1px solid #35445e;
+  border-radius: 10px;
+  padding: 18px;
+  color: #edf2ff;
+  background: #10182a;
+}
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.indicator-dialog form, .indicator-dialog label { display: grid; gap: 8px; }
+.indicator-dialog form { gap: 12px; }
+.indicator-dialog h2 { margin: 0; font-size: 17px; }
+.indicator-dialog label { color: #aab6cf; font-size: 12px; }
+.indicator-dialog input, .indicator-dialog select { min-height: 30px; }
+.indicator-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.workspace__footer { width: 100%; margin: 6px 0 0; }
+@media (max-width: 920px) {
+  .chart-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(340px, 1fr); }
+  .workspace__header { flex-direction: row; align-items: center; }
+  .workspace__navigation { flex-wrap: wrap; justify-content: flex-end; }
+}
+@media (min-width: 921px) {
+  .workspace { height: 100dvh; min-height: 540px; }
+}

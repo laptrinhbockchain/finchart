@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   CandlestickSeries,
+  LineSeries,
+  AreaSeries,
   createChart,
   type IChartApi,
   type ISeriesApi,
+  type SeriesType,
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
@@ -14,7 +17,7 @@ import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures
 import { mapVisibleRangeToHistory } from './rangeMapping'
 import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
 import { TIMEFRAMES, type Timeframe } from './timeframes'
-import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, type IndicatorKind, chartTimeOffset } from './indicatorAdapter'
+import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
 import { DrawingPrimitive } from './drawingPrimitive'
 import { hitTestDrawing } from './drawingGeometry'
 import {
@@ -33,6 +36,9 @@ import {
   calculateTimeMeasurement,
 } from './drawingCalculations'
 import type { DrawingWorkspace } from './drawingWorkspace'
+import type { PriceDisplay, VisibleRange } from '../storage/localDatabase'
+import { IndicatorDialog } from './IndicatorDialog'
+import { DrawingToolbar } from './DrawingToolbar'
 
 type DrawingTool = 'select' | DrawingType
 type DrawingDrag = { drawingId: string; anchorIndex: number; pointerId: number }
@@ -117,6 +123,10 @@ type ChartPanelProps = {
   calendar?: MarketCalendar
   indicators: IndicatorInstance[]
   onIndicatorsChange: (indicators: IndicatorInstance[]) => void
+  priceDisplay: PriceDisplay
+  onPriceDisplayChange: (display: PriceDisplay) => void
+  rangeRestore: { range: VisibleRange } | null
+  onRangeChange: (range: VisibleRange) => void
 }
 
 function toTimestamp(time: Time): number {
@@ -137,10 +147,16 @@ function toChartRange(range: TimeRange, calendar: MarketCalendar) {
   return { from: toChartTime(range.from, calendar), to: toChartTime(range.to, calendar) }
 }
 
-export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange }: ChartPanelProps) {
+function seriesData(candles: readonly Candle[], calendar: MarketCalendar, display: PriceDisplay) {
+  return display === 'candlestick'
+    ? candles.map((candle) => ({ time: toChartTime(candle.time, calendar), open: candle.open, high: candle.high, low: candle.low, close: candle.close }))
+    : candles.map((candle) => ({ time: toChartTime(candle.time, calendar), value: candle.close }))
+}
+
+export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange, priceDisplay, onPriceDisplayChange, rangeRestore, onRangeChange }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
-  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null)
   const indicatorControllerRef = useRef<ChartIndicatorController | null>(null)
   const drawingPrimitiveRef = useRef<DrawingPrimitive | null>(null)
   const nextDrawingId = useRef(1)
@@ -157,7 +173,11 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null)
   const [historyLimited, setHistoryLimited] = useState(false)
   const [indicatorAvailability, setIndicatorAvailability] = useState<Record<string, boolean>>({})
-  const [indicatorToAdd, setIndicatorToAdd] = useState<IndicatorKind>('sma')
+  const [indicatorDialog, setIndicatorDialog] = useState<IndicatorInstance | null>(null)
+  const [addingIndicator, setAddingIndicator] = useState(false)
+  const appliedRestore = useRef<typeof rangeRestore>(null)
+  const rangeChangeRef = useRef(onRangeChange)
+  rangeChangeRef.current = onRangeChange
   const drawings = useSyncExternalStore(
     (callback) => drawingWorkspace.subscribe(marketId, id, callback),
     () => drawingWorkspace.getDrawings(marketId, id),
@@ -200,14 +220,12 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       timeScale: { borderColor: '#27354c', timeVisible: true },
       crosshair: { vertLine: { color: '#8199c4' }, horzLine: { color: '#8199c4' } },
     })
-    const series = chart.addSeries(CandlestickSeries, {
-      upColor: '#43c9a5',
-      downColor: '#f07885',
-      borderUpColor: '#43c9a5',
-      borderDownColor: '#f07885',
-      wickUpColor: '#43c9a5',
-      wickDownColor: '#f07885',
-    })
+    const series = (priceDisplay === 'line' ? chart.addSeries(LineSeries, { color: '#69a7ff' })
+      : priceDisplay === 'area' ? chart.addSeries(AreaSeries, { lineColor: '#69a7ff', topColor: '#69a7ff66', bottomColor: '#69a7ff08' })
+        : chart.addSeries(CandlestickSeries, {
+          upColor: '#43c9a5', downColor: '#f07885', borderUpColor: '#43c9a5',
+          borderDownColor: '#f07885', wickUpColor: '#43c9a5', wickDownColor: '#f07885',
+        })) as ISeriesApi<SeriesType>
 
     chartRef.current = chart
     seriesRef.current = series
@@ -216,15 +234,9 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     const drawingPrimitive = new DrawingPrimitive(series, () => calendarRef.current)
     drawingPrimitiveRef.current = drawingPrimitive
     series.attachPrimitive(drawingPrimitive)
-    series.setData(candlesRef.current.map((candle) => ({
-      time: toChartTime(candle.time, calendar),
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-    })))
+    series.setData(seriesData(candlesRef.current, calendar, priceDisplay))
     if (chart.timeScale().getVisibleRange()) {
-      chart.timeScale().setVisibleRange(toChartRange(INITIAL_VISIBLE_RANGE, calendarRef.current))
+      chart.timeScale().setVisibleRange(toChartRange(visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE, calendarRef.current))
     }
 
     const onVisibleRange = (range: { from: Time; to: Time } | null) => {
@@ -238,6 +250,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       }
       visibleRangeRef.current = absoluteRange
       setVisibleRange(absoluteRange)
+      rangeChangeRef.current(absoluteRange)
       const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframeRef.current, absoluteRange)
       setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
       if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishRange(id, absoluteRange)
@@ -311,14 +324,15 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       chartRef.current = null
       seriesRef.current = null
     }
-  }, [coordinator, id])
+  }, [coordinator, id, priceDisplay])
 
   useEffect(() => {
     drawingPrimitiveRef.current?.setDrawings(drawings, selectedDrawingId)
-  }, [drawings, selectedDrawingId, timeframe, calendar])
+  }, [drawings, selectedDrawingId, timeframe, calendar, priceDisplay])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('dialog, input, select, textarea')) return
       if (event.key === 'Escape') {
         if (pendingDrawingAnchors.length > 0) setDrawingStatus('Drawing canceled')
         setPendingDrawingAnchors([])
@@ -341,13 +355,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
   useEffect(() => {
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
     candlesRef.current = currentCandles
-    seriesRef.current?.setData(currentCandles.map((candle) => ({
-      time: toChartTime(candle.time, calendarRef.current),
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-    })))
+    seriesRef.current?.setData(seriesData(currentCandles, calendar, priceDisplay))
     const requested = visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE
     const mapping = mapVisibleRangeToHistory(currentCandles, timeframe, requested)
     setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
@@ -357,7 +365,21 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       const timeScale = chartRef.current?.timeScale()
       if (timeScale?.getVisibleRange()) timeScale.setVisibleRange(toChartRange(mapping.range, calendar))
     }
-  }, [candles, calendar, timeframe])
+  }, [candles, calendar, timeframe, priceDisplay])
+
+  useEffect(() => {
+    if (!rangeRestore || appliedRestore.current === rangeRestore) return
+    const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframe, rangeRestore.range)
+    const scale = chartRef.current?.timeScale()
+    if (!mapping.range || !scale?.getVisibleRange()) return
+    appliedRestore.current = rangeRestore
+    visibleRangeRef.current = mapping.range
+    synchronizedRangeRef.current = mapping.range
+    applyingSynchronizedRangeRef.current = true
+    scale.setVisibleRange(toChartRange(mapping.range, calendar))
+    applyingSynchronizedRangeRef.current = false
+    setVisibleRange(mapping.range)
+  }, [rangeRestore, candles, timeframe, calendar, priceDisplay])
 
   useEffect(() => {
     const controller = indicatorControllerRef.current
@@ -365,12 +387,13 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
     void controller.update(indicators, candlesRef.current, chartTimeOffset(calendarRef.current)).then((availability) => {
       if (indicatorControllerRef.current === controller) setIndicatorAvailability(availability)
     })
-  }, [indicators, candles, calendar, timeframe])
+  }, [indicators, candles, calendar, timeframe, priceDisplay])
 
-  function addIndicator() {
+  function openAddIndicator() {
     let indicatorId: string
     do { indicatorId = `${id}-indicator-${nextIndicatorId.current++}` } while (indicators.some((indicator) => indicator.id === indicatorId))
-    onIndicatorsChange([...indicators, createIndicatorInstance(indicatorToAdd, indicatorId)])
+    setAddingIndicator(true)
+    setIndicatorDialog(createIndicatorInstance('sma', indicatorId))
   }
 
   function updateIndicator(id: string, patch: Partial<IndicatorInstance>) {
@@ -384,6 +407,12 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
       delete next[id]
       return next
     })
+  }
+
+  function selectDrawingTool(tool: DrawingTool) {
+    setDrawingTool(tool)
+    setPendingDrawingAnchors([])
+    setDrawingStatus(tool === 'select' ? '' : tool === 'polyline' ? 'Add points; press Enter to finish or Escape to cancel' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
   }
 
   function refreshDrawings(status?: string) {
@@ -549,6 +578,15 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
             {availableTimeframes.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
+        <select aria-label={`Chart ${index} price display`} value={priceDisplay} onChange={(event) => onPriceDisplayChange(event.target.value as PriceDisplay)}>
+          <option value="candlestick">Candlestick</option>
+          <option value="line">Line</option>
+          <option value="area">Area</option>
+        </select>
+        <button type="button" className="chart-action" title="Add Indicator" aria-label={`Chart ${index} Add Indicator`} onClick={openAddIndicator}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 17l5-6 4 3 5-8 4 3M17 16v6m-3-3h6" /></svg>
+          Indicators
+        </button>
         <button
           className="icon-button"
           type="button"
@@ -560,52 +598,33 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
         </button>
       </header>
       <div className="chart-drawing-tools">
-        <label>
-          <span>Drawing tool</span>
-          <select aria-label={`Chart ${index} drawing tool`} value={drawingTool} onChange={(event) => {
-            const tool = event.target.value as DrawingTool
-            setDrawingTool(tool)
-            setPendingDrawingAnchors([])
-            setDrawingStatus(tool === 'select' ? '' : tool === 'polyline' ? 'Add points; press Enter to finish or Escape to cancel' : `Place ${requiredAnchorCountForTool(tool)} anchor${requiredAnchorCountForTool(tool) === 1 ? '' : 's'} for ${DRAWING_TOOL_LABELS[tool]}; press Escape to cancel`)
-          }}>
-            {Object.entries(DRAWING_TOOL_LABELS).map(([tool, label]) => <option key={tool} value={tool}>{label}</option>)}
-          </select>
-        </label>
         <button type="button" aria-label={`Undo Chart ${index} drawing`} disabled={!drawingWorkspace.canUndo(marketId, id)} onClick={undoDrawing}>Undo</button>
         <span role="status" aria-live="polite">{drawingStatus}</span>
       </div>
+      <div className="chart-plot-row">
+        <DrawingToolbar chartIndex={index} tool={drawingTool} labels={DRAWING_TOOL_LABELS} onSelect={selectDrawingTool} />
       <div
         className="chart-plot"
         ref={plotRef}
         role="img"
-        aria-label={`${displaySymbol} ${timeframe} candlestick chart`}
+        aria-label={`${displaySymbol} ${timeframe} ${priceDisplay} chart`}
         data-drawing-count={drawings.length}
         onPointerDownCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerDown : undefined}
         onPointerMoveCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerMove : undefined}
         onPointerUpCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerUp : undefined}
         onPointerCancelCapture={drawingTool !== 'select' || drawings.length > 0 ? () => { drawingDragRef.current = null } : undefined}
       />
+      </div>
       <div className="chart-indicators" data-testid={`chart-${index}-indicators`}>
-        <div className="chart-indicators__add">
-          <label>
-            <span>Add indicator</span>
-            <select aria-label={`Chart ${index} indicator to add`} value={indicatorToAdd} onChange={(event) => setIndicatorToAdd(event.target.value as IndicatorKind)}>
-              {INDICATOR_OPTIONS.map((option) => <option key={option.kind} value={option.kind}>{option.label}</option>)}
-            </select>
-          </label>
-          <button type="button" onClick={addIndicator}>Add</button>
-        </div>
         {indicators.map((indicator) => {
           const label = INDICATOR_OPTIONS.find((option) => option.kind === indicator.kind)?.label ?? indicator.kind
           return (
             <div className="chart-indicator" key={indicator.id} data-testid={`indicator-${indicator.id}`} data-kind={indicator.kind} data-visible={indicator.visible} data-output-ready={indicatorAvailability[indicator.id] ?? false}>
               <strong>{label}</strong>
-              {indicator.kind === 'macd' ? <>
-                <label><span>Fast</span><input aria-label={`Chart ${index} ${label} fast length`} type="number" min="1" value={indicator.fastLength} onChange={(event) => updateIndicator(indicator.id, { fastLength: Math.max(1, Number(event.target.value)) })} /></label>
-                <label><span>Slow</span><input aria-label={`Chart ${index} ${label} slow length`} type="number" min="1" value={indicator.slowLength} onChange={(event) => updateIndicator(indicator.id, { slowLength: Math.max(1, Number(event.target.value)) })} /></label>
-                <label><span>Signal</span><input aria-label={`Chart ${index} ${label} signal length`} type="number" min="1" value={indicator.signalLength} onChange={(event) => updateIndicator(indicator.id, { signalLength: Math.max(1, Number(event.target.value)) })} /></label>
-              </> : indicator.kind !== 'volume' && <label><span>Length</span><input aria-label={`Chart ${index} ${label} length`} type="number" min="1" value={indicator.length} onChange={(event) => updateIndicator(indicator.id, { length: Math.max(1, Number(event.target.value)) })} /></label>}
-              <label><span>Color</span><input aria-label={`Chart ${index} ${label} color`} type="color" value={indicator.color} onChange={(event) => updateIndicator(indicator.id, { color: event.target.value })} /></label>
+              <button type="button" aria-label={`Settings Chart ${index} ${label}`} title="Indicator settings" onClick={() => {
+                setAddingIndicator(false)
+                setIndicatorDialog(indicator)
+              }}>⚙ Settings</button>
               {!indicatorAvailability[indicator.id] && indicator.visible && <span className="chart-indicator__status" role="status">Waiting for history</span>}
               <button type="button" aria-label={`${indicator.visible ? 'Hide' : 'Show'} Chart ${index} ${label}`} onClick={() => updateIndicator(indicator.id, { visible: !indicator.visible })}>{indicator.visible ? 'Hide' : 'Show'}</button>
               <button type="button" aria-label={`Remove Chart ${index} ${label}`} onClick={() => removeIndicator(indicator.id)}>Remove</button>
@@ -635,6 +654,11 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, timeframe, c
           </div>
         })}
       </div>}
+      {indicatorDialog && <IndicatorDialog chartIndex={index} initial={indicatorDialog} adding={addingIndicator}
+        onClose={() => setIndicatorDialog(null)} onApply={(indicator) => {
+          if (addingIndicator) onIndicatorsChange([...indicators, indicator])
+          else updateIndicator(indicator.id, indicator)
+        }} />}
       {historyLimited && <p className="history-limit">Showing available {symbol ?? 'sample'} history</p>}
     </section>
   )

@@ -7,15 +7,15 @@ Provides a same-symbol chart workspace for comparing deterministic candlestick d
 ## Requirements
 
 ### Requirement: Same-symbol multi-chart workspace
-The workspace MUST render one to four candlestick charts at the same time, and every chart MUST display the workspace's single symbol.
+The workspace MUST render one to four charts at the same time, and every chart MUST display the workspace's single symbol.
 
 #### Scenario: Open the four-chart workspace
 - **WHEN** the user opens the chart workspace
-- **THEN** four candlestick charts for the same displayed symbol render simultaneously
+- **THEN** four charts for the same displayed symbol render simultaneously
 
 #### Scenario: Keep the workspace within its chart limit
 - **WHEN** the workspace adds or removes charts
-- **THEN** it never displays more than four charts
+- **THEN** it displays between one and four charts
 
 ### Requirement: Independent chart timeframes
 Each chart MUST let the user select 15m, 1h, 4h, 1D, 3D, 1W, or 1M independently of the other charts.
@@ -76,3 +76,11 @@ The workspace MUST let users choose deterministic sample data or a Binance Spot,
 #### Scenario: Return to sample data
 - **WHEN** the user explicitly selects deterministic sample data
 - **THEN** all charts display the existing sample instrument and release the previous live provider subscriptions
+
+### Requirement: Independent price display types
+Each chart MUST offer Candlestick, Line and Area price displays independently of other charts.
+
+#### Scenario: Change one price display
+- **WHEN** a user changes a chart from Candlestick to Line or Area
+- **THEN** it plots closing prices for that chart and retains its timeframe, indicators, drawings and synchronized time range
+- **AND** other charts retain their display types
