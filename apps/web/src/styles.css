@@ -176,6 +176,7 @@ button, select { font: inherit; }
 .chart-grid--1 { grid-template-columns: minmax(0, 1fr); }
 
 .chart-panel {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid #24314a;
@@ -213,14 +214,21 @@ button, select { font: inherit; }
 .chart-drawing-tools select { padding: 4px 6px; font-size: 11px; }
 .chart-drawing-tools button, .chart-drawing button { padding: 4px 7px; font-size: 10px; }
 .chart-drawing-tools > span { color: #d5a85e; font-size: 10px; }
-.chart-drawings { display: grid; gap: 5px; padding: 7px 10px; border-top: 1px solid #202d43; }
+.chart-drawings { position: absolute; z-index: 12; display: grid; max-width: min(440px, calc(100% - 24px)); gap: 5px; padding: 6px; border: 1px solid #29364b; border-radius: 8px; background: #0b111dcc; box-shadow: 0 5px 16px #0008; }
 .chart-drawing { padding: 5px; border-radius: 5px; }
 .chart-drawing--selected { background: #17243a; }
+.chart-drawing__label { padding: 0 4px; color: #aab8d0; font-size: 10px; }
+.chart-drawings button { border: 1px solid #2a3954; border-radius: 4px; background: #131d30; color: #dce5f7; cursor: pointer; }
+.chart-drawings button:hover:enabled { border-color: #5b71a0; background: #192640; }
 .chart-drawing input[type="color"] { width: 25px; height: 22px; padding: 1px; }
 .chart-drawing input[type="text"] { width: 140px; padding: 4px 6px; font-size: 11px; }
 .chart-drawing__summary { flex-basis: 100%; color: #aab8d0; font-size: 10px; }
 
-.chart-indicator-overlay { position: absolute; z-index: 5; top: 5px; left: 8px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
+.chart-indicator-overlay { position: absolute; z-index: 5; top: 5px; left: 8px; display: flex; align-items: center; gap: 5px; pointer-events: auto; color: #c6d0e0; font-size: 10px; }
+.chart-indicator__label { color: #c6d0e0; }
+.chart-indicator__actions { display: inline-flex; gap: 3px; opacity: 0; transition: opacity 100ms ease; }
+.chart-indicator-overlay:hover .chart-indicator__actions, .chart-indicator-overlay:focus-within .chart-indicator__actions { opacity: 1; }
+.chart-indicator__actions button { width: 20px; height: 19px; padding: 0; border: 0; border-radius: 3px; background: #0d1422; color: #aab8d0; cursor: pointer; }
 .finchart-indicator-pane { position: relative !important; }
 .chart-indicator__status { color: #d5a85e; font-size: 10px; }
 
@@ -282,7 +290,7 @@ button, select { font: inherit; }
 .symbol-picker { position: relative; }
 .symbol-picker > button { display: inline-flex; min-width: 140px; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 8px; border: 1px solid #2a3954; border-radius: 7px; background: #131d30; color: #dce5f7; font-size: 12px; text-align: left; cursor: pointer; }
 .symbol-picker > button:disabled { cursor: default; opacity: .5; }
-.symbol-picker__popover { position: absolute; z-index: 8; top: calc(100% + 5px); left: 0; display: grid; width: min(280px, 80vw); max-height: 320px; gap: 6px; padding: 8px; border: 1px solid #35445e; border-radius: 7px; background: #101827; box-shadow: 0 10px 28px #050a14aa; }
+.symbol-picker__popover { position: absolute; z-index: 8; top: calc(100% + 5px); left: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(280px, 80vw); max-height: min(320px, calc(100vh - 140px)); gap: 6px; overflow: hidden; padding: 8px; border: 1px solid #35445e; border-radius: 7px; background: #101827; box-shadow: 0 10px 28px #050a14aa; }
 .symbol-picker__popover input { width: 100%; min-height: 30px; padding: 5px 7px; border: 1px solid #2a3954; border-radius: 5px; background: #131d30; color: #dce5f7; font: inherit; font-size: 11px; }
 .symbol-picker__popover ul { display: grid; gap: 3px; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .symbol-picker__popover li button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #dce5f7; font-size: 11px; text-align: left; cursor: pointer; }

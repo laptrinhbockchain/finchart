@@ -12,7 +12,7 @@ import { PresetRepository } from './storage/presetRepository'
 import { localDatabase, type CategoryRecord, type PriceDisplay, type VisibleRange, type WorkspaceConfig } from './storage/localDatabase'
 import { CategoryRepository } from './storage/categoryRepository'
 import { INITIAL_VISIBLE_RANGE } from './charts/fixtures'
-import { INDICATOR_OPTIONS, type IndicatorInstance } from './charts/indicatorAdapter'
+import { type IndicatorInstance } from './charts/indicatorAdapter'
 import { binanceCandleCache, loadBinanceHistory } from './storage/binanceCandleCache'
 
 type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[]; priceDisplay?: PriceDisplay }
@@ -79,9 +79,7 @@ function App() {
   const [drawingWorkspace] = useState(() => new DrawingWorkspace())
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('select')
   const [selectedIndicator, setSelectedIndicator] = useState<{ chartId: string; indicatorId: string } | null>(null)
-  const [indicatorSettingsRequest, setIndicatorSettingsRequest] = useState<{ chartId: string; indicatorId: string; request: number } | null>(null)
-  const nextIndicatorSettingsRequest = useRef(0)
-  const [drawingSharingRevision, setDrawingSharingRevision] = useState(0)
+  const [drawingRevision, setDrawingRevision] = useState(0)
   const [source, setSource] = useState<Source>('sample')
   const [markets, setMarkets] = useState<MarketInstrument[]>([])
   const [selectedMarketId, setSelectedMarketId] = useState('')
@@ -100,8 +98,6 @@ function App() {
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
-  const selectedIndicatorInstance = charts.find((chart) => chart.id === selectedIndicator?.chartId)?.indicators.find((indicator) => indicator.id === selectedIndicator?.indicatorId && indicator.visible)
-  const selectedIndicatorLabel = selectedIndicatorInstance ? INDICATOR_OPTIONS.find((option) => option.kind === selectedIndicatorInstance.kind)?.label ?? selectedIndicatorInstance.kind : null
   const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : source === 'ssi-equity' ? 'ssi' : 'binance'
   const selectedMarketType = source === 'ssi-equity' ? 'equity' : 'spot'
   const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : source === 'ssi-equity' ? 'Vietnam Equities (SSI)' : 'Binance Spot'
@@ -131,7 +127,6 @@ function App() {
           currentRange.current = session.visibleRange ?? null
           setRangeRestore({ range: session.visibleRange ?? INITIAL_VISIBLE_RANGE })
         }
-        drawingWorkspace.setSharingEnabled(session.market, session.drawingSharing)
         if (restoredSource === 'sample') setSelectedMarketId('')
         else {
           pendingCategoryMarket.current = session.market
@@ -187,9 +182,9 @@ function App() {
         .catch((error: unknown) => console.error('Could not save the working session locally.', error))
     }, 400)
     return () => window.clearTimeout(timeout)
-  }, [charts, drawingSharingRevision, drawingWorkspace, marketId, presetRepository, workspaceReady, rangeRevision])
+  }, [charts, drawingRevision, drawingWorkspace, marketId, presetRepository, workspaceReady, rangeRevision])
 
-  useEffect(() => drawingWorkspace.subscribeChanges(() => setDrawingSharingRevision((revision) => revision + 1)), [drawingWorkspace])
+  useEffect(() => drawingWorkspace.subscribeChanges(() => setDrawingRevision((revision) => revision + 1)), [drawingWorkspace])
 
   useEffect(() => {
     if (source === 'sample') {
@@ -392,7 +387,7 @@ function App() {
     return {
       schemaVersion: 2, market: marketId,
       charts: charts.map((chart) => ({ ...chart, priceDisplay: chart.priceDisplay ?? 'candlestick' })),
-      drawingSharing: drawingWorkspace.isSharingEnabled(marketId),
+      drawingSharing: false,
       drawingReferences: { sharedId: JSON.stringify([marketKey(marketId), 'shared']), localIdsByChart: Object.fromEntries(charts.map((chart) => [chart.id, JSON.stringify([marketKey(marketId), 'local', chart.id])])) },
       visibleRange: currentRange.current,
       drawingSnapshots: drawingWorkspace.exportCollections().filter((record) => marketKey(record.market) === marketKey(marketId)),
@@ -484,16 +479,6 @@ function App() {
               <option value="ssi-equity">Vietnam Equities (SSI EOD)</option>
             </select>
           </label>
-          <label className="source-select">
-            <span>Drawing sharing</span>
-            <select aria-label="Drawing sharing" value={drawingWorkspace.isSharingEnabled(marketId) ? 'shared' : 'local'} onChange={(event) => {
-              drawingWorkspace.setSharingEnabled(marketId, event.target.value === 'shared')
-              setDrawingSharingRevision((current) => current + 1)
-            }}>
-              <option value="shared">Shared across charts</option>
-              <option value="local">Chart-specific</option>
-            </select>
-          </label>
       <CategoryManager
         catalog={markets}
         catalogState={source === 'sample' ? 'unavailable' : marketsLoaded ? 'ready' : sourceStatus.status === 'error' || sourceStatus.status === 'blocked' ? 'error' : 'loading'}
@@ -509,21 +494,6 @@ function App() {
       <div className="workspace__content">
         <div className="workspace-tool-rail">
           <DrawingToolbar tool={drawingTool} onSelect={setDrawingTool} />
-          <div className="workspace-indicator-actions" aria-label="Selected indicator actions">
-            <button className="icon-button" type="button" aria-label="Indicator settings" title={selectedIndicatorLabel ? `Settings: ${selectedIndicatorLabel}` : 'Select an indicator first'} disabled={!selectedIndicatorInstance} onClick={() => {
-              if (!selectedIndicator) return
-              setIndicatorSettingsRequest({ ...selectedIndicator, request: ++nextIndicatorSettingsRequest.current })
-            }}>
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19 13.5v-3l-2-.5-.8-1.8 1-1.8-2.1-2.1-1.8 1L11.5 4h-3l-.5 2-1.8.8-1.8-1-2.1 2.1 1 1.8-.8 1.8-2 .5v3l2 .5.8 1.8-1 1.8 2.1 2.1 1.8-1 1.8.8.5 2h3l.5-2 1.8-.8 1.8 1 2.1-2.1-1-1.8.8-1.8z" transform="translate(2 0) scale(.85)" /></svg>
-            </button>
-            <button className="icon-button" type="button" aria-label="Remove selected indicator" title={selectedIndicatorLabel ? `Remove: ${selectedIndicatorLabel}` : 'Select an indicator first'} disabled={!selectedIndicatorInstance} onClick={() => {
-              if (!selectedIndicator) return
-              setCharts((current) => current.map((chart) => chart.id === selectedIndicator.chartId ? { ...chart, indicators: chart.indicators.filter((indicator) => indicator.id !== selectedIndicator.indicatorId) } : chart))
-              setSelectedIndicator(null)
-            }}>
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" /></svg>
-            </button>
-          </div>
         </div>
         <div className={`chart-grid chart-grid--${charts.length}`}>
           {charts.map((chart, index) => (
@@ -539,7 +509,6 @@ function App() {
               indicators={chart.indicators}
               selectedIndicatorId={selectedIndicator?.chartId === chart.id ? selectedIndicator.indicatorId : null}
               onIndicatorSelect={(indicatorId) => setSelectedIndicator({ chartId: chart.id, indicatorId })}
-              indicatorSettingsRequest={indicatorSettingsRequest?.chartId === chart.id ? { indicatorId: indicatorSettingsRequest.indicatorId, request: indicatorSettingsRequest.request } : null}
               priceDisplay={chart.priceDisplay ?? 'candlestick'}
               onPriceDisplayChange={(priceDisplay) => setCharts((current) => current.map((item) => item.id === chart.id ? { ...item, priceDisplay } : item))}
               rangeRestore={rangeRestore}

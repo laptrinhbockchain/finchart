@@ -67,3 +67,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ## FinChart verification
 
 Use [the acceptance criteria](docs/07-testing.md) when implementing or changing a feature. Run the relevant checks once the source and test scripts exist. Report passed, failed, and blocked checks separately, including live provider access limitations.
+
+## Interface text and icons
+
+Prefer recognizable icons over visible text for compact interface actions. Keep visible text when it identifies an item, communicates a value, or is needed to make an action clear. Icon controls must retain accessible names and useful tooltips.

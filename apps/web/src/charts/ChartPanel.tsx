@@ -18,7 +18,7 @@ import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures
 import { mapVisibleRangeToHistory } from './rangeMapping'
 import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
 import { TIMEFRAMES, type Timeframe } from './timeframes'
-import { ChartIndicatorController, createIndicatorInstance, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
+import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
 import { DrawingPrimitive } from './drawingPrimitive'
 import { hitTestDrawing } from './drawingGeometry'
 import {
@@ -107,7 +107,6 @@ type ChartPanelProps = {
   onIndicatorsChange: (indicators: IndicatorInstance[]) => void
   selectedIndicatorId: string | null
   onIndicatorSelect: (indicatorId: string) => void
-  indicatorSettingsRequest: { indicatorId: string; request: number } | null
   priceDisplay: PriceDisplay
   onPriceDisplayChange: (display: PriceDisplay) => void
   rangeRestore: { range: VisibleRange } | null
@@ -138,7 +137,7 @@ function seriesData(candles: readonly Candle[], calendar: MarketCalendar, displa
     : candles.map((candle) => ({ time: toChartTime(candle.time, calendar), value: candle.close }))
 }
 
-export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool, onDrawingToolChange, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange, selectedIndicatorId, onIndicatorSelect, indicatorSettingsRequest, priceDisplay, onPriceDisplayChange, rangeRestore, onRangeChange }: ChartPanelProps) {
+export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool, onDrawingToolChange, timeframe, coordinator, onTimeframeChange, onRemove, canRemove, candles, symbol, availableTimeframes = TIMEFRAMES, calendar = 'UTC', indicators, onIndicatorsChange, selectedIndicatorId, onIndicatorSelect, priceDisplay, onPriceDisplayChange, rangeRestore, onRangeChange }: ChartPanelProps) {
   const plotRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null)
@@ -170,7 +169,6 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
     () => drawingWorkspace.getDrawings(marketId, id),
   )
   const sharingEnabled = drawingWorkspace.isSharingEnabled(marketId)
-  const lastSettingsRequest = useRef(0)
   const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
@@ -324,6 +322,10 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
   }, [drawings, selectedDrawingId, timeframe, calendar, priceDisplay])
 
   useEffect(() => {
+    if (selectedDrawingId && !drawings.some((drawing) => drawing.id === selectedDrawingId)) setSelectedDrawingId(null)
+  }, [drawings, selectedDrawingId])
+
+  useEffect(() => {
     const panes = Object.values(indicatorPaneElements)
     panes.forEach((pane) => pane.classList.add('finchart-indicator-pane'))
     return () => panes.forEach((pane) => pane.classList.remove('finchart-indicator-pane'))
@@ -340,6 +342,17 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest('dialog, input, select, textarea')) return
+      if (event.key === 'Delete' && selectedDrawingId) {
+        const panel = plotRef.current?.closest('.chart-panel')
+        const focusedPanel = document.activeElement instanceof Element ? document.activeElement.closest('.chart-panel') : null
+        if (panel && focusedPanel === panel) {
+          event.preventDefault()
+          drawingWorkspace.remove(marketId, id, selectedDrawingId)
+          setSelectedDrawingId(null)
+          refreshDrawings('Drawing deleted')
+        }
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         const panel = plotRef.current?.closest('.chart-panel')
         const focusedPanel = document.activeElement instanceof Element ? document.activeElement.closest('.chart-panel') : null
@@ -368,7 +381,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [drawingTool, onDrawingToolChange, pendingDrawingAnchors])
+  }, [drawingTool, drawingWorkspace, id, marketId, onDrawingToolChange, pendingDrawingAnchors, selectedDrawingId])
 
   useEffect(() => {
     const currentCandles = candles ?? SAMPLE_CANDLES[timeframe]
@@ -433,15 +446,6 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
     return () => listeners.forEach((remove) => remove())
   }, [indicatorPaneElements, onIndicatorSelect])
 
-  useEffect(() => {
-    if (!indicatorSettingsRequest || indicatorSettingsRequest.request === lastSettingsRequest.current) return
-    lastSettingsRequest.current = indicatorSettingsRequest.request
-    const indicator = indicators.find((item) => item.id === indicatorSettingsRequest.indicatorId && item.visible)
-    if (!indicator) return
-    setAddingIndicator(false)
-    setIndicatorDialog(indicator)
-  }, [indicatorSettingsRequest, indicators])
-
   function openAddIndicator() {
     let indicatorId: string
     do { indicatorId = `${id}-indicator-${nextIndicatorId.current++}` } while (indicators.some((indicator) => indicator.id === indicatorId))
@@ -498,6 +502,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       setSelectedDrawingId(next.id)
       refreshDrawings(`Added ${DRAWING_TOOL_LABELS[type]}`)
     }
+    onDrawingToolChange('select')
   }
 
   function onDrawingPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -672,15 +677,28 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
           const paneOrder = indicators.filter((candidate) => candidate.visible && indicatorPaneElements[candidate.id] === pane).findIndex((candidate) => candidate.id === indicator.id)
           return createPortal(
             <div className="chart-indicator-overlay" key={indicator.id} style={{ top: `${5 + Math.max(0, paneOrder) * 30}px` }} data-testid={`indicator-${indicator.id}`} data-kind={indicator.kind} data-visible={indicator.visible} data-output-ready={indicatorAvailability[indicator.id] ?? false} data-selected={selectedIndicatorId === indicator.id}>
+              <span className="chart-indicator__label">{INDICATOR_OPTIONS.find((option) => option.kind === indicator.kind)?.label} {indicator.kind === 'macd' ? `${indicator.fastLength} ${indicator.slowLength} ${indicator.signalLength}` : indicator.length} close</span>
+              <span className="chart-indicator__actions">
+                <button type="button" aria-label={`Settings ${indicator.kind.toUpperCase()}`} title="Settings" onClick={() => { onIndicatorSelect(indicator.id); setAddingIndicator(false); setIndicatorDialog(indicator) }}>⚙</button>
+                <button type="button" aria-label={`Remove ${indicator.kind.toUpperCase()}`} title="Remove" onClick={() => { onIndicatorsChange(indicators.filter((item) => item.id !== indicator.id)); if (selectedIndicatorId === indicator.id) onIndicatorSelect('') }}>×</button>
+              </span>
               {!indicatorAvailability[indicator.id] && <span className="chart-indicator__status" role="status">Waiting for history</span>}
             </div>, pane,
           )
         })}
-      {drawings.length > 0 && <div className="chart-drawings" data-testid={`chart-${index}-drawings`}>
+      {drawingTool === 'select' && selectedDrawingId && drawings.some((drawing) => drawing.id === selectedDrawingId) && <div className="chart-drawings" data-testid={`chart-${index}-drawings`} style={(() => {
+        const selected = drawings.find((drawing) => drawing.id === selectedDrawingId)
+        const projected = selected?.anchors[0] ? drawingPrimitiveRef.current?.project(selected.anchors[0]) : null
+        const plot = plotRef.current
+        if (!projected || !plot) return undefined
+        return { left: `${Math.max(8, Math.min(plot.offsetLeft + projected.x, plot.offsetLeft + plot.clientWidth - 300))}px`, top: `${Math.max(60, Math.min(plot.offsetTop + projected.y, plot.offsetTop + plot.clientHeight - 70))}px` }
+      })()}>
         {drawings.map((drawing, drawingIndex) => {
+          if (drawing.id !== selectedDrawingId) return null
           const label = `${DRAWING_TOOL_LABELS[drawing.type]} ${drawingIndex + 1}`
           return <div className={`chart-drawing${selectedDrawingId === drawing.id ? ' chart-drawing--selected' : ''}`} key={drawing.id} data-testid={`drawing-${drawing.id}`} data-anchors={JSON.stringify(drawing.anchors)} data-locked={drawing.locked} data-visible={drawing.visible} data-text={drawing.text} data-levels={drawing.levels?.join(',')}>
-            <button type="button" aria-label={`Select Chart ${index} ${label}`} onClick={() => setSelectedDrawingId(drawing.id)}>{label}</button>
+            <button className="chart-drawing__select" type="button" aria-label={`Select Chart ${index} ${label}`} title={label} onClick={() => setSelectedDrawingId(drawing.id)}><span aria-hidden="true">⌖</span></button>
+            <span className="chart-drawing__label">{label}</span>
             {drawing.type === 'text' && <label><span>Text</span><input aria-label={`Chart ${index} Text annotation ${drawingIndex + 1} content`} type="text" value={drawing.text ?? ''} disabled={drawing.locked} onChange={(event) => updateDrawing(drawing.id, { text: event.target.value })} /></label>}
             {(drawing.type === 'fib-retracement' || drawing.type === 'fib-extension') && <>
               <label><span>Levels</span><input aria-label={`Chart ${index} ${label} levels`} type="text" value={levelDrafts[drawing.id] ?? drawing.levels?.join(', ') ?? ''} disabled={drawing.locked} onChange={(event) => setLevelDrafts((current) => ({ ...current, [drawing.id]: event.target.value }))} /></label>

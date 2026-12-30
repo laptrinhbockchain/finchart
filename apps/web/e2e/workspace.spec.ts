@@ -56,8 +56,9 @@ async function addIndicator(page: Page, chart: number, kind: string, period?: st
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 }
 async function indicatorPeriod(page: Page, chart: number, period: string) {
-  await page.getByTestId(`indicator-chart-${chart}-indicator-1`).locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await page.getByRole('button', { name: 'Indicator settings' }).click()
+  const indicator = page.getByTestId(`indicator-chart-${chart}-indicator-1`).locator('xpath=..')
+  await indicator.hover()
+  await indicator.locator('.chart-indicator__actions button').first().click()
   const dialog = page.getByRole('dialog', { name: 'Indicator settings' })
   await dialog.getByLabel('Period').fill(period)
   await dialog.getByRole('button', { name: 'Apply' }).click()
@@ -103,6 +104,8 @@ test('searches symbols and shows Watchlists in the right sidebar', async ({ page
   await expect(page.getByLabel('Chart selection').getByRole('button', { name: 'Hide Watchlists' })).toHaveCSS('background-color', 'rgb(13, 20, 34)')
   await expectSymbol(page, 'sample', 'BTC/USDT')
   await page.getByLabel('Symbol', { exact: true }).click()
+  expect(await page.locator('.symbol-picker__popover').evaluate((element) => element.scrollHeight <= element.clientHeight)).toBeTruthy()
+  await expect(page.getByRole('listbox', { name: 'Symbols' })).toHaveCSS('overflow', 'auto')
   await page.getByLabel('Search symbols').fill('btc')
   await expect(page.getByRole('listbox', { name: 'Symbols' }).getByRole('option')).toHaveCount(1)
   await page.getByLabel('Search symbols').fill('no-match')
@@ -149,7 +152,7 @@ test('keeps chart count between one and four', async ({ page }) => {
   await expect(page.getByTestId('chart-panel')).toHaveCount(4)
 })
 
-test('uses one shared drawing tool across charts and synchronizes same-symbol drawings', async ({ page }) => {
+test('uses one drawing tool while keeping same-symbol drawings chart-local', async ({ page }) => {
   await page.goto('/')
   await selectTool(page, 'horizontal-line')
   await expectSelectedTool(page, 'horizontal-line')
@@ -158,7 +161,7 @@ test('uses one shared drawing tool across charts and synchronizes same-symbol dr
   const box = (await plot.boundingBox())!
   await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5)
   await expect(plot).toHaveAttribute('data-drawing-count', '1')
-  await expect(page.getByTestId('chart-panel').first().locator('.chart-plot')).toHaveAttribute('data-drawing-count', '1')
+  await expect(page.getByTestId('chart-panel').first().locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
 })
 
 test('toggles fullscreen for one chart and exits with Escape', async ({ page }) => {
@@ -224,7 +227,7 @@ test('measures deterministic four-chart fixture startup', async ({ page }) => {
   expect(elapsedMs).toBeLessThan(10_000)
 })
 
-test('keeps indicator configurations independent and exposes one shared Settings and Remove pair', async ({ page }) => {
+test('keeps indicator labels visible and reveals instance actions on hover', async ({ page }) => {
   await page.goto('/')
 
   await addIndicator(page, 1, 'sma')
@@ -232,15 +235,11 @@ test('keeps indicator configurations independent and exposes one shared Settings
   await expect(firstIndicator).toHaveAttribute('data-output-ready', 'true')
   await expect(firstIndicator.evaluate((element) => element.parentElement?.classList.contains('finchart-indicator-pane'))).resolves.toBe(true)
   await expect(firstIndicator).toHaveCSS('left', '8px')
-  const settings = page.getByRole('button', { name: 'Indicator settings' })
-  const remove = page.getByRole('button', { name: 'Remove selected indicator' })
-  await expect(settings).toHaveCount(1)
-  await expect(remove).toHaveCount(1)
-  await expect(settings).toBeDisabled()
-  await expect(remove).toBeDisabled()
-  await firstIndicator.locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await expect(settings).toBeEnabled()
-  await expect(remove).toBeEnabled()
+  const firstLabel = firstIndicator.locator('xpath=..')
+  await expect(firstLabel.locator('.chart-indicator__label')).toContainText('SMA 9 close')
+  await firstLabel.hover()
+  await expect(firstLabel.getByRole('button', { name: 'Settings SMA' })).toBeVisible()
+  await expect(firstLabel.getByRole('button', { name: 'Remove SMA' })).toBeVisible()
   await indicatorPeriod(page, 1, '3')
 
   await addIndicator(page, 2, 'ema')
@@ -249,13 +248,14 @@ test('keeps indicator configurations independent and exposes one shared Settings
   await expect(secondIndicator).toHaveAttribute('data-output-ready', 'true')
 
   await indicatorPeriod(page, 1, '7')
-  await secondIndicator.locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await page.getByRole('button', { name: 'Indicator settings' }).click()
+  const secondLabel = secondIndicator.locator('xpath=..')
+  await secondLabel.hover()
+  await secondLabel.getByRole('button', { name: 'Settings EMA' }).click()
   await expect(page.getByRole('dialog', { name: 'Indicator settings' }).getByLabel('Period')).toHaveValue('5')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(secondIndicator).toHaveAttribute('data-visible', 'true')
-  await firstIndicator.locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await page.getByRole('button', { name: 'Remove selected indicator' }).click()
+  await firstLabel.hover()
+  await firstLabel.getByRole('button', { name: 'Remove SMA' }).click()
   await expect(firstIndicator).toHaveCount(0)
   await expect(secondIndicator).toHaveAttribute('data-visible', 'true')
 })
@@ -266,8 +266,9 @@ test('renders and cleans up a chart-local volume pane', async ({ page }) => {
 
   const volume = page.getByTestId('indicator-chart-1-indicator-1')
   await expect(volume).toHaveAttribute('data-output-ready', 'true')
-  await volume.locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await page.getByRole('button', { name: 'Remove selected indicator' }).click()
+  const volumeLabel = volume.locator('xpath=..')
+  await volumeLabel.hover()
+  await volumeLabel.getByRole('button', { name: 'Remove VOLUME' }).click()
   await expect(volume).toHaveCount(0)
 })
 
@@ -438,7 +439,7 @@ test('places the single-anchor lines and cancels a partial ray', async ({ page }
   await expect(panel.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
   await selectTool(page, 'vertical-line')
   await page.mouse.click(anchor.x + 40, anchor.y)
-  await expect(panel.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
+  await expect(plot).toHaveAttribute('data-drawing-count', '2')
   await selectTool(page, 'ray')
   await page.mouse.click(anchor.x, anchor.y)
   await expect(plot).toHaveAttribute('data-drawing-count', '2')
@@ -462,6 +463,20 @@ test('removes drawing primitives with their chart', async ({ page }) => {
   await expect(page.locator(`[data-chart-id="${chartId}"]`)).toHaveCount(0)
 })
 
+test('deselects a drawing when clicking empty chart space', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').first()
+  const plot = panel.locator('.chart-plot')
+  const box = (await plot.boundingBox())!
+  await selectTool(page, 'horizontal-line')
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.35)
+  await expect(panel.locator('.chart-drawings')).toBeVisible()
+
+  const currentBox = (await plot.boundingBox())!
+  await page.mouse.click(currentBox.x + currentBox.width * 0.82, currentBox.y + currentBox.height * 0.78)
+  await expect(panel.locator('.chart-drawings')).toHaveCount(0)
+})
+
 test('creates editable geometric shapes, text, and polylines', async ({ page }) => {
   await page.goto('/')
   const panel = page.getByTestId('chart-panel').nth(0)
@@ -483,6 +498,7 @@ test('creates editable geometric shapes, text, and polylines', async ({ page }) 
     await page.mouse.click(secondPoint.x, secondPoint.y)
     const row = panel.getByTestId(`drawing-chart-1-drawing-${index + 1}`)
     await expect(row).toBeVisible()
+    await expectSelectedTool(page, 'select')
     if (tool === 'rectangle') {
       const drawingPixels = await plot.locator('canvas').evaluateAll((canvases) => canvases.reduce((count, canvas) => {
         const context = canvas.getContext('2d')
@@ -637,6 +653,7 @@ test('creates long and short position ranges and price/time measurements', async
   await expect(panel.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText('Elapsed')
   await expect(panel.getByTestId('drawing-summary-chart-1-drawing-4')).toContainText(/\d+[dhms]/)
 
+  await page.mouse.click(point(0.2, 0.35).x, point(0.2, 0.35).y)
   const priceMeasure = panel.getByTestId('drawing-chart-1-drawing-3')
   const priceAnchors = await priceMeasure.getAttribute('data-anchors')
   await page.getByLabel('Chart 1 Price measurement 3 color').fill('#aabbcc')
@@ -651,7 +668,7 @@ test('creates long and short position ranges and price/time measurements', async
   await page.getByRole('button', { name: 'Delete Chart 1 Price measurement 3' }).click()
   await panel.locator('.chart-plot').focus()
   await page.keyboard.press('Control+z')
-  await expect(priceMeasure).toBeVisible()
+  await expect(plot).toHaveAttribute('data-drawing-count', '4')
 })
 
 test('synchronizes panning from each chart', async ({ page }) => {
@@ -828,63 +845,34 @@ test('keeps OKX identity selected and does not fall back after history fails', a
   }
 })
 
-test('shares Binance drawings by market and isolates local drawings and OKX', async ({ page }) => {
-  await page.route('**/api/status', (route) => route.fulfill({
-    json: [
-      { venue: 'binance', marketType: 'spot', status: 'available', message: 'Binance Spot available.' },
-      { venue: 'okx', marketType: 'spot', status: 'available', message: 'OKX Spot available.' },
-    ],
-  }))
-  await page.route('**/api/markets?*', async (route) => {
-    const venue = new URL(route.request().url()).searchParams.get('venue')
-    await route.fulfill({
-      json: venue === 'okx' ? [{
-        id: { venue: 'okx', marketType: 'spot', symbol: 'BTC-USDT' },
-        displayName: 'BTC/USDT',
-        capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
-      }] : [{
-        id: { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' },
-        displayName: 'BTC/USDT',
-        capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
-      }],
-    })
-  })
-  await page.route('**/api/history?*', async (route) => {
-    const timeframe = new URL(route.request().url()).searchParams.get('timeframe') as Parameters<typeof createFixture>[0]
-    await route.fulfill({ json: createFixture(timeframe) })
-  })
+test('keeps drawings local to the chart where they are created', async ({ page }) => {
   await page.goto('/')
-  await selectSource(page, 'binance')
-  await expectSymbol(page, 'binance', 'BTCUSDT')
-  await expect(page.getByTestId('chart-panel').first()).not.toHaveAttribute('data-candle-count', '0')
-
   const chartOne = page.getByTestId('chart-panel').nth(0)
   const plot = chartOne.locator('.chart-plot')
   const box = await plot.boundingBox()
   expect(box).not.toBeNull()
   await selectTool(page, 'horizontal-line')
   await page.mouse.click(box!.x + box!.width * 0.4, box!.y + box!.height * 0.4)
-  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
-  await management(page)
-  await expect(page.getByLabel('Drawing sharing')).toHaveValue('shared')
-
-  await page.getByLabel('Drawing sharing').selectOption('local')
-  await management(page, false)
-  await expect(chartOne.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
-  await selectTool(page, 'horizontal-line')
-  await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5)
-  await expect(chartOne.getByTestId('drawing-chart-1-drawing-2')).toBeVisible()
+  await expect(chartOne.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '1')
   await expect(page.getByTestId('chart-panel').nth(1).locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
+  await expect(page.getByLabel('Drawing sharing')).toHaveCount(0)
+})
 
-  await management(page)
-  await page.getByLabel('Drawing sharing').selectOption('shared')
-  await management(page, false)
-  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
-  await expect(page.getByTestId('chart-panel').nth(1).getByTestId('drawing-chart-1-drawing-2')).toHaveCount(0)
-  await page.mouse.move(8, 8)
-  await selectSource(page, 'okx')
-  await expectSymbol(page, 'okx', 'BTC-USDT')
-  await expect(page.getByTestId('chart-panel').nth(1).locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
+test('deletes only the selected drawing when the chart has keyboard focus', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').first()
+  const plot = panel.locator('.chart-plot')
+  const box = (await plot.boundingBox())!
+  await selectTool(page, 'text')
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4)
+  await expect(plot).toHaveAttribute('data-drawing-count', '1')
+  const textInput = page.getByLabel('Chart 1 Text annotation 1 content')
+  await textInput.focus()
+  await page.keyboard.press('Delete')
+  await expect(plot).toHaveAttribute('data-drawing-count', '1')
+  await plot.focus()
+  await page.keyboard.press('Delete')
+  await expect(plot).toHaveAttribute('data-drawing-count', '0')
 })
 
 test('keeps Bybit identity selected and does not fall back after history fails', async ({ page }) => {
@@ -975,17 +963,17 @@ test('automatically restores drawings and indicators across price displays', asy
   await page.waitForTimeout(800)
   await page.reload()
   const restoredPanel = page.getByTestId('chart-panel').first()
-  const restoredDrawing = restoredPanel.getByTestId('drawing-chart-1-drawing-1')
   await expect(restoredPanel.getByLabel('Chart 1 price display')).toHaveValue('area')
   await expect(restoredPanel.getByTestId('indicator-chart-1-indicator-1')).toHaveAttribute('data-output-ready', 'true')
-  await expect(restoredDrawing).toBeVisible()
-  await page.getByRole('button', { name: 'Delete Chart 1 Horizontal line 1' }).click()
-  await expect(restoredDrawing).toHaveCount(0)
+  await expect(restoredPanel.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '1')
+  await restoredPanel.locator('.chart-plot').focus()
+  await page.keyboard.press('Delete')
+  await expect(restoredPanel.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
   await page.getByLabel('Chart 1 price display').selectOption('line')
   await page.waitForTimeout(800)
   await page.reload()
   await expect(page.getByLabel('Chart 1 price display')).toHaveValue('line')
-  await expect(page.getByTestId('drawing-chart-1-drawing-1')).toHaveCount(0)
+  await expect(page.getByTestId('chart-panel').first().locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
   expect(errors).toEqual([])
 })
 
@@ -993,8 +981,9 @@ test('validates indicator settings and keeps the chart usable at different viewp
   await page.setViewportSize({ width: 1600, height: 950 })
   await page.goto('/')
   await addIndicator(page, 2, 'ema', '5')
-  await page.getByTestId('indicator-chart-2-indicator-1').locator('xpath=..').click({ position: { x: 80, y: 40 } })
-  await page.getByRole('button', { name: 'Indicator settings' }).click()
+  const indicatorLabel = page.getByTestId('indicator-chart-2-indicator-1').locator('xpath=..')
+  await indicatorLabel.hover()
+  await indicatorLabel.getByRole('button', { name: 'Settings EMA' }).click()
   const dialog = page.getByRole('dialog', { name: 'Indicator settings' })
   await dialog.getByLabel('Period').fill('0')
   await dialog.getByRole('button', { name: 'Apply' }).click()
@@ -1002,7 +991,8 @@ test('validates indicator settings and keeps the chart usable at different viewp
   await expect(dialog.getByLabel('Period')).toBeFocused()
   await dialog.getByLabel('Period').fill('8')
   await dialog.getByRole('button', { name: 'Apply' }).click()
-  await page.getByRole('button', { name: 'Indicator settings' }).click()
+  await indicatorLabel.hover()
+  await indicatorLabel.getByRole('button', { name: 'Settings EMA' }).click()
   await expect(dialog.getByLabel('Period')).toHaveValue('8')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
