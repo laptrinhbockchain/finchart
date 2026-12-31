@@ -51,6 +51,6 @@ Chi tiết từng đầu việc và tiêu chí kiểm tra nằm trong [tasks.md]
 
 - Kiểm thử đơn vị, kiểm tra kiểu, build và kiểm thử trình duyệt bằng Chrome được chạy qua `npm run verify` với `PLAYWRIGHT_CHANNEL=chrome`.
 - Kiểm tra OpenSpec bằng `openspec validate trading-workspace-ui-and-layouts --strict`.
-- API cục bộ trả HTTP 200 và hai nến lịch sử ngày cho Binance BTCUSDT, OKX BTC-USDT và Bybit BTCUSDT. Kiểm tra này không xác nhận khả năng phục hồi WebSocket khi mất kết nối.
-- SSI vẫn bị chặn do chưa xác minh thông tin đăng nhập, quyền dữ liệu, phạm vi sàn và quy ước điều chỉnh giá. Các bài kiểm thử dùng dữ liệu mẫu không xác nhận dữ liệu SSI trực tiếp.
-- Build có cảnh báo kích thước chunk JavaScript vượt 500 kB sau minify.
+- API cục bộ trả HTTP 200 và 10 nến ngày cho Binance BTCUSDT, OKX BTC-USDT, Bybit BTCUSDT và mã SSI trong smoke kiểm tra chỉ đọc. Kiểm tra này không xác nhận khả năng phục hồi WebSocket khi mất kết nối hoặc toàn bộ lịch sử của từng nguồn.
+- Tài khoản SSI cấu hình đã được xác nhận có quyền Market Data và trả dữ liệu giá điều chỉnh. API tiếp tục giữ thông tin xác thực ở local service và áp dụng cổng xác minh nguồn.
+- Vite chia mã thành các chunk riêng cho React, chart, indicators và storage. Các chunk JavaScript đều dưới 500 kB và build không còn cảnh báo kích thước chunk.

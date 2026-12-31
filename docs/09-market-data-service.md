@@ -33,6 +33,10 @@ OKX Spot discovery uses `GET /api/v5/public/instruments?instType=SPOT`. History 
 
 Bybit Spot discovery uses `GET /v5/market/instruments-info?category=spot` on `https://api.bybit.com` and keeps instruments whose status is `Trading`. History uses `GET /v5/market/kline` with `category=spot`; each page is limited to 1000 reverse-ordered rows and older pages move the `end` bound backward. Candle volume is in the base coin. Intervals map to `15`, `60`, `240`, `D`, `W`, and `M`; 3D is aggregated from daily candles using the shared UTC anchor. Bybit `retCode` 10006/10018 is exposed as a rate limit, using the reset timestamp header when provided. The Spot public WebSocket uses `wss://stream.bybit.com/v5/public/spot`, topics in the form `kline.{interval}.{symbol}`, and JSON ping/pong heartbeats. The adapter does not retry a rate-limit response or route it to another venue.
 
+## History range expansion
+
+For live sources, the browser requests bounded pages of up to 500 candles when a chart approaches either the oldest or newest loaded edge. It sends Unix-second `from` and `to` bounds through the existing history endpoint, merges candles by timestamp for the same market and timeframe, and keeps the resulting series in ascending order. Empty provider responses mark that edge exhausted. Sample data remains finite and does not trigger live requests. SSI daily OHLC queries format each Vietnam-calendar `from` date at `00:00:00` and each `to` date at `23:59:59`; older requested intervals extend the in-memory series beyond its initial window.
+
 ## WebSocket API
 
 Connect to `ws://127.0.0.1:3001/api/stream` from an allowed origin. Send a subscribe message:
