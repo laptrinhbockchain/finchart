@@ -187,13 +187,28 @@ export class SsiEquityProvider implements MarketDataProvider {
       const today = dateString(Math.floor(this.now() / 1000))
       if (!cached) {
         const from = request.from ?? Math.floor(this.now() / 1000) - FIVE_YEARS_SECONDS
-        const candles = await this.fetchRange(key, from, Math.floor(this.now() / 1000), signal)
+        const to = request.to ?? Math.floor(this.now() / 1000)
+        const candles = await this.fetchRange(key, from, to, signal)
         cached = { candles, fetchedDay: today, stale: false }
-      } else if (cached.fetchedDay !== today) {
-        const last = cached.candles.at(-1)?.time
-        const from = last === undefined ? Math.floor(this.now() / 1000) - FIVE_YEARS_SECONDS : last + 86_400
-        const missing = await this.fetchRange(key, from, Math.floor(this.now() / 1000), signal)
-        cached = { candles: [...new Map([...cached.candles, ...missing].map((candle) => [candle.time, candle])).values()].sort((a, b) => a.time - b.time), fetchedDay: today, stale: false }
+      } else {
+        const earliest = cached.candles[0]?.time
+        const latest = cached.candles.at(-1)?.time
+        const additions: Candle[] = []
+        if (request.from !== undefined && earliest !== undefined && request.from < earliest) {
+          const olderTo = Math.min(request.to ?? earliest - 1, earliest - 1)
+          if (request.from <= olderTo) additions.push(...await this.fetchRange(key, request.from, olderTo, signal))
+        }
+        if (request.to !== undefined && latest !== undefined && request.to > latest) {
+          const newerFrom = Math.max(request.from ?? latest + 86_400, latest + 86_400)
+          if (newerFrom <= request.to) additions.push(...await this.fetchRange(key, newerFrom, request.to, signal))
+        } else if (cached.fetchedDay !== today && latest !== undefined && (request.to === undefined || request.to >= latest)) {
+          additions.push(...await this.fetchRange(key, latest + 86_400, Math.floor(this.now() / 1000), signal))
+        }
+        cached = {
+          candles: [...new Map([...cached.candles, ...additions].map((candle) => [candle.time, candle])).values()].sort((a, b) => a.time - b.time),
+          fetchedDay: today,
+          stale: false,
+        }
       }
       this.cache.set(key, cached)
       const source = cached.candles.filter((candle) => (request.from === undefined || candle.time >= request.from!)
@@ -228,11 +243,12 @@ export class SsiEquityProvider implements MarketDataProvider {
     const candles: Candle[] = []
     for (let pageIndex = 1; ; pageIndex += 1) {
       const params = new URLSearchParams({
-        symbol, from: dateString(from), to: dateString(to), timeFrame: '1d',
+        symbol, from: `${dateString(from)} 00:00:00`, to: `${dateString(to)} 23:59:59`, timeFrame: '1d',
         pageIndex: String(pageIndex), pageSize: String(PAGE_SIZE),
       })
       const rows = rowsFrom(await this.request(`/api/v3/data/ohlc?${params}`, { signal }))
-      candles.push(...rows.map((row) => normalizeSsiEquityCandle(row as SsiCandleRow)))
+      candles.push(...rows.map((row) => normalizeSsiEquityCandle(row as SsiCandleRow))
+        .filter((candle) => candle.time >= from && candle.time <= to))
       if (rows.length < PAGE_SIZE) break
     }
     return [...new Map(candles.map((candle) => [candle.time, candle])).values()].sort((a, b) => a.time - b.time)

@@ -730,7 +730,7 @@ test('synchronizes panning from each chart', async ({ page }) => {
 })
 
 test('loads older Binance history when a synchronized chart reaches the left history edge', async ({ page }) => {
-  const historyRequests: Array<{ timeframe: string; from: number | null }> = []
+  const historyRequests: Array<{ timeframe: string; from: number | null; to: number | null }> = []
   const secondsPerBar: Record<string, number> = {
     '15m': 900, '1h': 3_600, '4h': 14_400, '1D': 86_400, '3D': 259_200, '1W': 604_800, '1M': 2_592_000,
   }
@@ -749,7 +749,8 @@ test('loads older Binance history when a synchronized chart reaches the left his
     const timeframe = url.searchParams.get('timeframe') ?? '1D'
     const step = secondsPerBar[timeframe]!
     const requestedFrom = url.searchParams.has('from') ? Number(url.searchParams.get('from')) : null
-    historyRequests.push({ timeframe, from: requestedFrom })
+    const requestedTo = url.searchParams.has('to') ? Number(url.searchParams.get('to')) : null
+    historyRequests.push({ timeframe, from: requestedFrom, to: requestedTo })
     const start = requestedFrom ?? FIXTURE_END - step * 100
     const candles = Array.from({ length: 100 }, (_, index) => {
       const open = 100 + index
@@ -763,15 +764,17 @@ test('loads older Binance history when a synchronized chart reaches the left his
   await page.getByLabel('Chart 2 timeframe').selectOption('1D')
   await selectSource(page, 'binance')
   const panels = page.getByTestId('chart-panel')
-  await expect(panels.nth(1)).toHaveAttribute('data-candle-count', '100')
+  await expect.poll(async () => Number(await panels.nth(1).getAttribute('data-candle-count'))).toBeGreaterThanOrEqual(100)
 
   const plot = panels.nth(0).locator('.chart-plot')
   const box = (await plot.boundingBox())!
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
   for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, 1200)
 
-  await expect.poll(() => historyRequests.some((request) => request.timeframe === '1D' && request.from !== null)).toBe(true)
-  await expect(panels.nth(1)).toHaveAttribute('data-candle-count', '200')
+  const initialDailyFirst = FIXTURE_END - secondsPerBar['1D']! * 100
+  await expect.poll(() => historyRequests.some((request) => request.timeframe === '1D'
+    && request.from !== null && request.to !== null && request.to < initialDailyFirst)).toBe(true)
+  await expect.poll(async () => Number(await panels.nth(1).getAttribute('data-candle-count'))).toBeGreaterThanOrEqual(200)
 })
 
 test('synchronizes zooming with the other charts', async ({ page }) => {

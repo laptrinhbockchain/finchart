@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { addBucket, marketKey, type Candle, type MarketId, type MarketInstrument, type MarketSourceStatus, type Timeframe } from '@finchart/domain'
+import { marketKey, type Candle, type MarketId, type MarketInstrument, type MarketSourceStatus, type Timeframe } from '@finchart/domain'
 import { CategoryManager } from './categories/CategoryManager'
 import { WatchlistPanel } from './categories/WatchlistPanel'
 import { SymbolPicker, type SymbolOption } from './categories/SymbolPicker'
@@ -13,7 +13,8 @@ import { localDatabase, type CategoryRecord, type PriceDisplay, type VisibleRang
 import { CategoryRepository } from './storage/categoryRepository'
 import { INITIAL_VISIBLE_RANGE } from './charts/fixtures'
 import { type IndicatorInstance } from './charts/indicatorAdapter'
-import { binanceCandleCache, loadBinanceHistory, loadEarlierBinanceHistory } from './storage/binanceCandleCache'
+import { binanceCandleCache, loadBinanceHistory } from './storage/binanceCandleCache'
+import { historyEdgesForRange, HistoryPager, isHistoryPageCurrent, mergeHistoryPage, type HistoryEdge } from './storage/historyPagination'
 
 type ChartSlot = { id: string; timeframe: Timeframe; indicators: IndicatorInstance[]; priceDisplay?: PriceDisplay }
 type Source = 'sample' | 'binance' | 'okx' | 'bybit' | 'ssi-equity'
@@ -62,15 +63,16 @@ function parseError(value: unknown): string | undefined {
   return typeof error?.message === 'string' ? error.message : undefined
 }
 
-async function fetchMarketHistory(market: MarketId, timeframe: Timeframe, limit: number, from: number, signal: AbortSignal): Promise<Candle[]> {
+async function fetchMarketHistory(market: MarketId, timeframe: Timeframe, limit: number, from: number | undefined, signal: AbortSignal, to?: number): Promise<Candle[]> {
   const params = new URLSearchParams({
     venue: market.venue,
     marketType: market.marketType,
     symbol: market.symbol,
     timeframe,
     limit: String(limit),
-    from: String(from),
   })
+  if (from !== undefined) params.set('from', String(from))
+  if (to !== undefined) params.set('to', String(to))
   const response = await fetch(`${API_BASE_URL}/api/history?${params}`, { signal })
   const payload = await response.json() as unknown
   if (!response.ok) throw new Error(parseError(payload) ?? 'Market history is unavailable.')
@@ -100,7 +102,8 @@ function App() {
   const [selectedMarketId, setSelectedMarketId] = useState('')
   const [marketsLoaded, setMarketsLoaded] = useState(false)
   const [liveCandles, setLiveCandles] = useState<Partial<Record<Timeframe, Candle[]>>>({})
-  const historyPageLoads = useRef(new Set<string>())
+  const historyPager = useRef(new HistoryPager())
+  const historyPageControllers = useRef(new Set<AbortController>())
   const activeMarketKey = useRef('')
   const [sourceStatus, setSourceStatus] = useState<MarketSourceStatus>({
     venue: 'sample',
@@ -113,11 +116,17 @@ function App() {
   const presetRepository = useMemo(() => new PresetRepository(), [])
   const categoryRepository = useMemo(() => new CategoryRepository(), [])
   const activeTimeframes = useMemo(() => [...new Set(charts.map((chart) => chart.timeframe))], [charts])
+  const activeTimeframesRef = useRef<Set<Timeframe>>(new Set(activeTimeframes))
+  activeTimeframesRef.current = new Set(activeTimeframes)
   const activeTimeframeKey = activeTimeframes.join(',')
   const selectedMarket = markets.find((market) => idForMarket(market) === selectedMarketId)
   activeMarketKey.current = selectedMarket ? marketKey(selectedMarket.id) : ''
   const selectedVenue = source === 'okx' ? 'okx' : source === 'bybit' ? 'bybit' : source === 'ssi-equity' ? 'ssi' : 'binance'
   const selectedMarketType = source === 'ssi-equity' ? 'equity' : 'spot'
+  useEffect(() => () => {
+    for (const controller of historyPageControllers.current) controller.abort()
+    historyPageControllers.current.clear()
+  }, [activeTimeframeKey, selectedMarketId, source])
   const selectedSourceLabel = source === 'okx' ? 'OKX Spot' : source === 'bybit' ? 'Bybit Spot' : source === 'ssi-equity' ? 'Vietnam Equities (SSI)' : 'Binance Spot'
   const marketId = useMemo<MarketId>(() => {
     if (selectedMarket?.id.venue === selectedVenue && selectedMarket.id.marketType === selectedMarketType) return selectedMarket.id
@@ -536,27 +545,38 @@ function App() {
                 rangeTimer.current = window.setTimeout(() => setRangeRevision((revision) => revision + 1), 600)
                 const currentCandles = liveCandles[chart.timeframe] ?? []
                 const firstCandle = currentCandles[0]
-                if (source !== 'binance' || selectedMarket?.id.venue !== 'binance' || !firstCandle
-                  || range.from > addBucket(chart.timeframe, firstCandle.time, 50)) return
-                const requestMarketKey = marketKey(selectedMarket.id)
-                const requestKey = `${requestMarketKey}:${chart.timeframe}:${firstCandle.time}`
-                if (historyPageLoads.current.has(requestKey)) return
-                historyPageLoads.current.add(requestKey)
-                const controller = new AbortController()
-                void loadEarlierBinanceHistory(
-                  selectedMarket.id,
-                  chart.timeframe,
-                  firstCandle.time,
-                  (limit, from = 0) => fetchMarketHistory(selectedMarket.id, chart.timeframe, limit, from, controller.signal),
-                  controller.signal,
-                ).then((olderCandles) => {
-                  if (!olderCandles.length || activeMarketKey.current !== requestMarketKey) return
-                  setLiveCandles((current) => {
-                    const byTime = new Map((current[chart.timeframe] ?? []).map((candle) => [candle.time, candle]))
-                    for (const candle of olderCandles) byTime.set(candle.time, candle)
-                    return { ...current, [chart.timeframe]: [...byTime.values()].sort((left, right) => left.time - right.time) }
-                  })
-                }).catch(() => {}).finally(() => historyPageLoads.current.delete(requestKey))
+                const lastCandle = currentCandles.at(-1)
+                if (source === 'sample' || !selectedMarket || !firstCandle || !lastCandle) return
+                const requestMarket = selectedMarket.id
+                const requestMarketKey = marketKey(requestMarket)
+                const calendar = source === 'ssi-equity' ? 'Asia/Ho_Chi_Minh' : 'UTC'
+                const requestEdge = (direction: HistoryEdge, edgeTime: number) => {
+                  const controller = new AbortController()
+                  historyPageControllers.current.add(controller)
+                  void historyPager.current.load(
+                    requestMarket,
+                    chart.timeframe,
+                    direction,
+                    edgeTime,
+                    (limit, from, to) => fetchMarketHistory(requestMarket, chart.timeframe, limit, from, controller.signal, to),
+                    Math.floor(Date.now() / 1000),
+                    calendar,
+                  ).then((page) => {
+                    if (!page || !isHistoryPageCurrent(requestMarketKey, chart.timeframe, activeMarketKey.current, activeTimeframesRef.current)) return
+                    if (page.candles.length === 0) return
+                    setLiveCandles((current) => ({
+                      ...current,
+                      [chart.timeframe]: mergeHistoryPage(current[chart.timeframe] ?? [], page.candles),
+                    }))
+                  }).catch((error: unknown) => {
+                    if (!controller.signal.aborted && isHistoryPageCurrent(requestMarketKey, chart.timeframe, activeMarketKey.current, activeTimeframesRef.current)) {
+                      setSourceStatus((current) => ({ ...current, status: 'degraded', message: error instanceof Error ? error.message : 'History page is unavailable.' }))
+                    }
+                  }).finally(() => historyPageControllers.current.delete(controller))
+                }
+                for (const edge of historyEdgesForRange('live', chart.timeframe, range, currentCandles, calendar)) {
+                  requestEdge(edge.direction, edge.edgeTime)
+                }
               }}
               onIndicatorsChange={(indicators) => {
                 setCharts((current) => current.map((item) => item.id === chart.id ? { ...item, indicators } : item))
