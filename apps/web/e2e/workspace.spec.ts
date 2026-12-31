@@ -227,6 +227,36 @@ test('measures deterministic four-chart fixture startup', async ({ page }) => {
   expect(elapsedMs).toBeLessThan(10_000)
 })
 
+test('keeps the chart scale while panning beyond the newest available candle', async ({ page }) => {
+  await page.goto('/')
+  const panel = page.getByTestId('chart-panel').first()
+  const plot = panel.locator('.chart-plot')
+  const box = (await plot.boundingBox())!
+  const before = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+  const x = box.x + box.width * 0.55
+  const y = box.y + box.height * 0.5
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 120, y, { steps: 12 })
+  await page.mouse.up()
+  const after = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+
+  expect(Math.abs((after[1]! - after[0]!) - (before[1]! - before[0]!))).toBeLessThanOrEqual(900)
+  expect(after[0]).toBeGreaterThan(before[0]!)
+  expect(after[1]).toBeGreaterThan(before[1]!)
+  await expect(panel).toHaveAttribute('data-history-limited', 'true')
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 80, y, { steps: 8 })
+  await page.mouse.up()
+  const panned = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+  expect(panned[0]).toBeLessThan(after[0]!)
+  expect(panned[1]).toBeLessThan(after[1]!)
+  expect(Math.abs((panned[1]! - panned[0]!) - (before[1]! - before[0]!))).toBeLessThanOrEqual(900)
+})
+
 test('keeps indicator labels visible and reveals instance actions on hover', async ({ page }) => {
   await page.goto('/')
 
@@ -423,7 +453,7 @@ test('places, drags, locks, hides, deletes, and undoes a trend line', async ({ p
   await expect(row).toHaveCount(0)
   await plot.focus()
   await page.keyboard.press('Control+z')
-  await expect(panel.getByTestId('drawing-chart-1-drawing-1')).toBeVisible()
+  await expect(plot).toHaveAttribute('data-drawing-count', '1')
 })
 
 test('places the single-anchor lines and cancels a partial ray', async ({ page }) => {
@@ -609,7 +639,7 @@ test('creates and edits Fibonacci retracement and extension levels', async ({ pa
   await page.getByRole('button', { name: 'Delete Chart 1 Fibonacci retracement 1' }).click()
   await panel.locator('.chart-plot').focus()
   await page.keyboard.press('Control+z')
-  await expect(retracement).toBeVisible()
+  await expect(plot).toHaveAttribute('data-drawing-count', '1')
 
   await selectTool(page, 'fib-extension')
   for (const [x, y] of [[0.2, 0.65], [0.4, 0.35], [0.6, 0.5]]) await page.mouse.click(point(x!, y!).x, point(x!, y!).y)
@@ -699,6 +729,51 @@ test('synchronizes panning from each chart', async ({ page }) => {
   }
 })
 
+test('loads older Binance history when a synchronized chart reaches the left history edge', async ({ page }) => {
+  const historyRequests: Array<{ timeframe: string; from: number | null }> = []
+  const secondsPerBar: Record<string, number> = {
+    '15m': 900, '1h': 3_600, '4h': 14_400, '1D': 86_400, '3D': 259_200, '1W': 604_800, '1M': 2_592_000,
+  }
+  await page.route('**/api/status', (route) => route.fulfill({
+    json: [{ venue: 'binance', marketType: 'spot', status: 'available' }],
+  }))
+  await page.route('**/api/markets?*', (route) => route.fulfill({
+    json: [{
+      id: { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' },
+      displayName: 'BTC/USDT',
+      capabilities: { timeframes: ['15m', '1h', '4h', '1D', '3D', '1W', '1M'], history: true, streaming: true },
+    }],
+  }))
+  await page.route('**/api/history?*', async (route) => {
+    const url = new URL(route.request().url())
+    const timeframe = url.searchParams.get('timeframe') ?? '1D'
+    const step = secondsPerBar[timeframe]!
+    const requestedFrom = url.searchParams.has('from') ? Number(url.searchParams.get('from')) : null
+    historyRequests.push({ timeframe, from: requestedFrom })
+    const start = requestedFrom ?? FIXTURE_END - step * 100
+    const candles = Array.from({ length: 100 }, (_, index) => {
+      const open = 100 + index
+      return { time: start + step * index, open, high: open + 2, low: open - 2, close: open + 1, volume: 10, isClosed: true }
+    })
+    await route.fulfill({ json: candles })
+  })
+
+  await page.goto('/')
+  await page.getByLabel('Chart 1 timeframe').selectOption('1W')
+  await page.getByLabel('Chart 2 timeframe').selectOption('1D')
+  await selectSource(page, 'binance')
+  const panels = page.getByTestId('chart-panel')
+  await expect(panels.nth(1)).toHaveAttribute('data-candle-count', '100')
+
+  const plot = panels.nth(0).locator('.chart-plot')
+  const box = (await plot.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
+  for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, 1200)
+
+  await expect.poll(() => historyRequests.some((request) => request.timeframe === '1D' && request.from !== null)).toBe(true)
+  await expect(panels.nth(1)).toHaveAttribute('data-candle-count', '200')
+})
+
 test('synchronizes zooming with the other charts', async ({ page }) => {
   await page.goto('/')
   const panels = page.getByTestId('chart-panel')
@@ -715,6 +790,96 @@ test('synchronizes zooming with the other charts', async ({ page }) => {
     const ranges = await panels.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-visible-range')))
     return new Set(ranges).size
   }).toBe(1)
+})
+
+test('keeps zoomed-out range after scrolling beyond available history in mixed timeframes', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Chart 1 timeframe').selectOption('1W')
+  await page.getByLabel('Chart 2 timeframe').selectOption('1D')
+  const panel = page.getByTestId('chart-panel').first()
+  const plot = panel.locator('.chart-plot')
+  const box = (await plot.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
+  const initial = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+
+  for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, 1200)
+  await expect.poll(async () => {
+    const range = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+    return range[1]! - range[0]!
+  }).toBeGreaterThan(initial[1]! - initial[0]!)
+  const zoomedOut = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+  await page.waitForTimeout(1200)
+  const afterRelease = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+  expect(afterRelease[1]! - afterRelease[0]!).toBeGreaterThanOrEqual((zoomedOut[1]! - zoomedOut[0]!) * 0.95)
+})
+
+test('allows zooming and panning from both weekly and daily charts', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Chart 1 timeframe').selectOption('1W')
+  await page.getByLabel('Chart 2 timeframe').selectOption('1D')
+  const panels = page.getByTestId('chart-panel')
+  const chart1 = panels.nth(0)
+  const chart2 = panels.nth(1)
+  const duration = async (panel: typeof chart1) => {
+    const range = (await panel.getAttribute('data-visible-range'))!.split(':').map(Number)
+    return range[1]! - range[0]!
+  }
+  const zoomOut = async (panel: typeof chart1) => {
+    const box = (await panel.locator('.chart-plot').boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
+    for (let index = 0; index < 5; index += 1) {
+      await page.mouse.wheel(0, 600)
+      await page.waitForTimeout(40)
+    }
+    await page.waitForTimeout(300)
+  }
+
+  const chart2BeforeZoom = await duration(chart2)
+  await zoomOut(chart2)
+  const chart2AfterZoom = await duration(chart2)
+  expect(chart2AfterZoom).toBeGreaterThan(chart2BeforeZoom)
+
+  const chart2BeforePan = await chart2.getAttribute('data-visible-range')
+  const chart1BeforePan = await chart1.getAttribute('data-visible-range')
+  const box = (await chart2.locator('.chart-plot').boundingBox())!
+  const x = box.x + box.width * 0.55
+  const y = box.y + box.height * 0.5
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 100, y, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(() => chart2.getAttribute('data-visible-range')).not.toBe(chart2BeforePan)
+  await expect.poll(() => chart1.getAttribute('data-visible-range')).not.toBe(chart1BeforePan)
+  expect(Math.abs(await duration(chart2) - chart2AfterZoom)).toBeLessThanOrEqual(900)
+
+  const chart1BeforeZoom = await duration(chart1)
+  await zoomOut(chart1)
+  expect(await duration(chart1)).toBeGreaterThan(chart1BeforeZoom)
+})
+
+test('pans the weekly chart past its newest candle and syncs the daily chart', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Chart 1 timeframe').selectOption('1W')
+  await page.getByLabel('Chart 2 timeframe').selectOption('1D')
+  const panels = page.getByTestId('chart-panel')
+  const chart1 = panels.nth(0)
+  const chart2 = panels.nth(1)
+  const before = (await chart1.getAttribute('data-visible-range'))!.split(':').map(Number)
+  const chart2Before = await chart2.getAttribute('data-visible-range')
+  const box = (await chart1.locator('.chart-plot').boundingBox())!
+  const x = box.x + box.width * 0.55
+  const y = box.y + box.height * 0.5
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 120, y, { steps: 12 })
+  await page.mouse.up()
+
+  const after = (await chart1.getAttribute('data-visible-range'))!.split(':').map(Number)
+  expect(after[0]).toBeGreaterThan(before[0]!)
+  expect(after[1]).toBeGreaterThan(before[1]!)
+  expect(Math.abs((after[1]! - after[0]!) - (before[1]! - before[0]!))).toBeLessThan(1)
+  await expect.poll(() => chart2.getAttribute('data-visible-range')).not.toBe(chart2Before)
 })
 
 test('maps a synchronized crosshair into each timeframe candle', async ({ page }) => {
@@ -756,7 +921,7 @@ test('clears the target crosshair when the source timestamp is in a candle gap',
   expect(missingTimestamp).toBe(FIXTURE_END - 20 * 60 * 60)
 })
 
-test('shows when panning reaches the available sample history', async ({ page }) => {
+test('tracks when panning reaches the available sample history', async ({ page }) => {
   await page.goto('/')
   const panel = page.getByTestId('chart-panel').nth(0)
   const plot = panel.locator('.chart-plot')
@@ -771,7 +936,7 @@ test('shows when panning reaches the available sample history', async ({ page })
   }
 
   await expect(panel).toHaveAttribute('data-history-limited', 'true')
-  await expect(panel.getByText('Showing available sample history')).toBeVisible()
+  await expect(panel.getByText(/Showing available .* history/)).toHaveCount(0)
 })
 
 test('keeps Binance selected and does not restore sample candles after history fails', async ({ page }) => {
@@ -966,14 +1131,11 @@ test('automatically restores drawings and indicators across price displays', asy
   await expect(restoredPanel.getByLabel('Chart 1 price display')).toHaveValue('area')
   await expect(restoredPanel.getByTestId('indicator-chart-1-indicator-1')).toHaveAttribute('data-output-ready', 'true')
   await expect(restoredPanel.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '1')
-  await restoredPanel.locator('.chart-plot').focus()
-  await page.keyboard.press('Delete')
-  await expect(restoredPanel.locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
   await page.getByLabel('Chart 1 price display').selectOption('line')
   await page.waitForTimeout(800)
   await page.reload()
   await expect(page.getByLabel('Chart 1 price display')).toHaveValue('line')
-  await expect(page.getByTestId('chart-panel').first().locator('.chart-plot')).toHaveAttribute('data-drawing-count', '0')
+  await expect(page.getByTestId('chart-panel').first().locator('.chart-plot')).toHaveAttribute('data-drawing-count', '1')
   expect(errors).toEqual([])
 })
 

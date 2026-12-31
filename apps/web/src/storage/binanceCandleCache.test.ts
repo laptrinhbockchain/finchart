@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Candle, MarketId } from '@finchart/domain'
-import { BinanceCandleCache, loadBinanceHistory } from './binanceCandleCache'
+import { BinanceCandleCache, loadBinanceHistory, loadEarlierBinanceHistory } from './binanceCandleCache'
 
 const market: MarketId = { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT' }
 const candle = (time: number, isClosed = true): Candle => ({
@@ -59,5 +59,25 @@ describe('Binance candle cache', () => {
     const result = await loadBinanceHistory(market, '15m', fetchHistory, new AbortController().signal, () => {}, database)
     expect(fetchHistory).toHaveBeenLastCalledWith(500)
     expect(result.candles.at(-1)).toEqual(candle(2000))
+  })
+
+  it('loads and caches candles from the page before the oldest loaded candle', async () => {
+    const firstCandleTime = 500 * 86_400
+    const fetchHistory = vi.fn(async (_limit: number, from?: number) => [
+      candle(from!), candle(firstCandleTime - 86_400), candle(firstCandleTime),
+    ])
+
+    const older = await loadEarlierBinanceHistory(
+      market,
+      '1D',
+      firstCandleTime,
+      fetchHistory,
+      new AbortController().signal,
+      database,
+    )
+
+    expect(fetchHistory).toHaveBeenCalledWith(500, 0)
+    expect(older).toEqual([candle(0), candle(firstCandleTime - 86_400)])
+    expect(await database.latest(market, '1D', 10)).toEqual(older)
   })
 })

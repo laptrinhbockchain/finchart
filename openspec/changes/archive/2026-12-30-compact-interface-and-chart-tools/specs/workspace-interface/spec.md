@@ -40,3 +40,9 @@ The workspace MUST provide navigation to a separate management view for source s
 - **THEN** source selection and Watchlist management remain available
 - **AND** the workspace state is retained
 - **AND** no drawing-sharing controls are shown
+
+## REMOVED Requirements
+
+### Requirement: Provide one shared indicator action pair
+**Reason**: Indicator controls are now shown with each indicator instance instead of a shared workspace action pair.
+**Migration**: Hover or focus the indicator label to reveal its Settings and Remove actions.

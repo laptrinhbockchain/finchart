@@ -15,9 +15,9 @@ import { marketKey, type Candle, type MarketId } from '@finchart/domain'
 import type { MarketCalendar } from '@finchart/domain'
 import { findCandleAtTimestamp } from './candleMapping'
 import { INITIAL_VISIBLE_RANGE, SAMPLE_CANDLES, SAMPLE_SYMBOL } from './fixtures'
-import { mapVisibleRangeToHistory } from './rangeMapping'
+import { logicalRangeToTimeRange, mapVisibleRangeToHistory, timeRangeToLogicalRange, type LogicalRange } from './rangeMapping'
 import { type SyncCoordinator, type TimeRange } from './syncCoordinator'
-import { TIMEFRAMES, type Timeframe } from './timeframes'
+import { getBucketEnd, getBucketStart, TIMEFRAMES, type Timeframe } from './timeframes'
 import { ChartIndicatorController, createIndicatorInstance, INDICATOR_OPTIONS, type IndicatorInstance, chartTimeOffset } from './indicatorAdapter'
 import { DrawingPrimitive } from './drawingPrimitive'
 import { hitTestDrawing } from './drawingGeometry'
@@ -127,10 +127,6 @@ function toSourceTime(timestamp: number, calendar: MarketCalendar): number {
   return timestamp - (calendar === 'Asia/Ho_Chi_Minh' ? 7 * 3600 : 0)
 }
 
-function toChartRange(range: TimeRange, calendar: MarketCalendar) {
-  return { from: toChartTime(range.from, calendar), to: toChartTime(range.to, calendar) }
-}
-
 function seriesData(candles: readonly Candle[], calendar: MarketCalendar, display: PriceDisplay) {
   return display === 'candlestick'
     ? candles.map((candle) => ({ time: toChartTime(candle.time, calendar), open: candle.open, high: candle.high, low: candle.low, close: candle.close }))
@@ -171,6 +167,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
   const sharingEnabled = drawingWorkspace.isSharingEnabled(marketId)
   const [pendingDrawingAnchors, setPendingDrawingAnchors] = useState<DrawingAnchor[]>([])
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null)
+  const panPointerRef = useRef<{ pointerId: number; startX: number; startRange: TimeRange; startLogicalRange: LogicalRange; dragging: boolean } | null>(null)
   const [drawingStatus, setDrawingStatus] = useState('')
   const [levelDrafts, setLevelDrafts] = useState<Record<string, string>>({})
   const [fullscreen, setFullscreen] = useState(false)
@@ -194,7 +191,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
 
     const chart = createChart(plotRef.current, {
       autoSize: true,
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScroll: { mouseWheel: true, pressedMouseMove: false, horzTouchDrag: true, vertTouchDrag: true },
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
       layout: {
         background: { color: '#10182a' },
@@ -207,7 +204,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
         horzLines: { color: '#1c2940' },
       },
       rightPriceScale: { borderColor: '#27354c' },
-      timeScale: { borderColor: '#27354c', timeVisible: true },
+      timeScale: { borderColor: '#27354c', timeVisible: true, minBarSpacing: 0.1 },
       crosshair: { vertLine: { color: '#8199c4' }, horzLine: { color: '#8199c4' } },
     })
     const series = (priceDisplay === 'line' ? chart.addSeries(LineSeries, { color: '#69a7ff' })
@@ -225,24 +222,30 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
     drawingPrimitiveRef.current = drawingPrimitive
     series.attachPrimitive(drawingPrimitive)
     series.setData(seriesData(candlesRef.current, calendar, priceDisplay))
-    if (chart.timeScale().getVisibleRange()) {
-      chart.timeScale().setVisibleRange(toChartRange(visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE, calendarRef.current))
+    if (chart.timeScale().getVisibleLogicalRange()) {
+      const initialLogicalRange = timeRangeToLogicalRange(candlesRef.current, timeframeRef.current, visibleRangeRef.current ?? INITIAL_VISIBLE_RANGE)
+      if (initialLogicalRange) chart.timeScale().setVisibleLogicalRange(initialLogicalRange)
     }
 
-    const onVisibleRange = (range: { from: Time; to: Time } | null) => {
+    const onVisibleLogicalRange = (range: LogicalRange | null) => {
       if (!range) return
       if (applyingSynchronizedRangeRef.current) return
-      const absoluteRange = { from: toSourceTime(toTimestamp(range.from), calendarRef.current), to: toSourceTime(toTimestamp(range.to), calendarRef.current) }
+      const absoluteRange = logicalRangeToTimeRange(candlesRef.current, timeframeRef.current, range)
+      if (!absoluteRange) return
       const synchronizedRange = synchronizedRangeRef.current
       if (synchronizedRange) {
         synchronizedRangeRef.current = null
-        if (Math.abs(absoluteRange.from - synchronizedRange.from) < 1 && Math.abs(absoluteRange.to - synchronizedRange.to) < 1) return
+        const bucketWidth = getBucketEnd(timeframeRef.current, synchronizedRange.from) - getBucketStart(timeframeRef.current, synchronizedRange.from)
+        const roundedToCandles = getBucketStart(timeframeRef.current, absoluteRange.from) === absoluteRange.from
+          && getBucketStart(timeframeRef.current, absoluteRange.to) === absoluteRange.to
+        if ((Math.abs(absoluteRange.from - synchronizedRange.from) < 1 && Math.abs(absoluteRange.to - synchronizedRange.to) < 1)
+          || (roundedToCandles && Math.abs(absoluteRange.from - synchronizedRange.from) <= bucketWidth && Math.abs(absoluteRange.to - synchronizedRange.to) <= bucketWidth)) return
       }
+      const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframeRef.current, absoluteRange)
+      setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
       visibleRangeRef.current = absoluteRange
       setVisibleRange(absoluteRange)
       rangeChangeRef.current(absoluteRange)
-      const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframeRef.current, absoluteRange)
-      setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
       if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishRange(id, absoluteRange)
     }
 
@@ -254,7 +257,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishCrosshair(id, timestamp)
     }
 
-    chart.timeScale().subscribeVisibleTimeRangeChange(onVisibleRange)
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleLogicalRange)
     chart.subscribeCrosshairMove(onCrosshairMove)
 
     const unsubscribe = coordinator.subscribe(id, (event) => {
@@ -265,20 +268,18 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
         const mapping = mapVisibleRangeToHistory(candles, currentTimeframe, event.range)
         setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
         // Other charts can publish while this series is still loading its data.
-        if (!mapping.range || !chart.timeScale().getVisibleRange()) return
+        const logicalRange = mapping.range ? timeRangeToLogicalRange(candles, currentTimeframe, mapping.range) : null
+        if (!mapping.range || !logicalRange || !chart.timeScale().getVisibleLogicalRange()) return
         visibleRangeRef.current = mapping.range
         setVisibleRange(mapping.range)
         synchronizedRangeRef.current = mapping.range
         applyingSynchronizedRangeRef.current = true
-        chart.timeScale().setVisibleRange(toChartRange(mapping.range, calendarRef.current))
+        chart.timeScale().setVisibleLogicalRange(logicalRange)
         applyingSynchronizedRangeRef.current = false
-        const appliedRange = chart.timeScale().getVisibleRange()
-        if (appliedRange) {
-          synchronizedRangeRef.current = {
-            from: toSourceTime(toTimestamp(appliedRange.from), calendarRef.current),
-            to: toSourceTime(toTimestamp(appliedRange.to), calendarRef.current),
-          }
-        }
+        const appliedRange = chart.timeScale().getVisibleLogicalRange()
+        const appliedTimeRange = appliedRange ? logicalRangeToTimeRange(candles, currentTimeframe, appliedRange) : null
+        if (appliedTimeRange) synchronizedRangeRef.current = appliedTimeRange
+        rangeChangeRef.current(mapping.range)
         return
       }
 
@@ -290,7 +291,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       }
 
       const candle = findCandleAtTimestamp(candles, currentTimeframe, event.timestamp)
-      if (!candle || !chart.timeScale().getVisibleRange()) {
+      if (!candle || !chart.timeScale().getVisibleLogicalRange()) {
         synchronizedCrosshairRef.current = null
         chart.clearCrosshairPosition()
         setCrosshairTime(null)
@@ -309,7 +310,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       series.detachPrimitive(drawingPrimitive)
       drawingPrimitiveRef.current = null
       unsubscribe()
-      chart.timeScale().unsubscribeVisibleTimeRangeChange(onVisibleRange)
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleLogicalRange)
       chart.unsubscribeCrosshairMove(onCrosshairMove)
       chart.remove()
       chartRef.current = null
@@ -394,7 +395,8 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       visibleRangeRef.current = mapping.range
       setVisibleRange(mapping.range)
       const timeScale = chartRef.current?.timeScale()
-      if (timeScale?.getVisibleRange()) timeScale.setVisibleRange(toChartRange(mapping.range, calendar))
+      const logicalRange = timeRangeToLogicalRange(currentCandles, timeframe, mapping.range)
+      if (timeScale?.getVisibleLogicalRange() && logicalRange) timeScale.setVisibleLogicalRange(logicalRange)
     }
   }, [candles, calendar, timeframe, priceDisplay])
 
@@ -402,12 +404,13 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
     if (!rangeRestore || appliedRestore.current === rangeRestore) return
     const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframe, rangeRestore.range)
     const scale = chartRef.current?.timeScale()
-    if (!mapping.range || !scale?.getVisibleRange()) return
+    const logicalRange = mapping.range ? timeRangeToLogicalRange(candlesRef.current, timeframe, mapping.range) : null
+    if (!mapping.range || !logicalRange || !scale?.getVisibleLogicalRange()) return
     appliedRestore.current = rangeRestore
     visibleRangeRef.current = mapping.range
     synchronizedRangeRef.current = mapping.range
     applyingSynchronizedRangeRef.current = true
-    scale.setVisibleRange(toChartRange(mapping.range, calendar))
+    scale.setVisibleLogicalRange(logicalRange)
     applyingSynchronizedRangeRef.current = false
     setVisibleRange(mapping.range)
   }, [rangeRestore, candles, timeframe, calendar, priceDisplay])
@@ -539,7 +542,16 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
 
     const hit = hitTestDrawing(drawings, point, (anchor) => drawingPrimitiveRef.current?.project(anchor) ?? null)
     setSelectedDrawingId(hit?.drawingId ?? null)
-    if (!hit) return
+    if (!hit) {
+      const chart = chartRef.current
+      const plot = plotRef.current
+      if (chart && plot && event.button === 0 && point.x < chart.timeScale().width() && point.y < plot.clientHeight - chart.timeScale().height()) {
+        const currentRange = visibleRangeRef.current
+        const currentLogicalRange = chart.timeScale().getVisibleLogicalRange()
+        if (currentRange && currentLogicalRange) panPointerRef.current = { pointerId: event.pointerId, startX: event.clientX, startRange: currentRange, startLogicalRange: currentLogicalRange, dragging: false }
+      }
+      return
+    }
     event.preventDefault()
     event.stopPropagation()
     if (hit.anchorIndex === null) return
@@ -558,6 +570,41 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       if (anchor && drawingWorkspace.updateAnchor(marketId, id, drag.drawingId, drag.anchorIndex, anchor)) refreshDrawings('Anchor moved')
       return
     }
+    const pan = panPointerRef.current
+    if (pan?.pointerId === event.pointerId) {
+      const deltaX = event.clientX - pan.startX
+      if (!pan.dragging && Math.abs(deltaX) >= 2) {
+        pan.dragging = true
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      if (pan.dragging) {
+        const chart = chartRef.current
+        if (!chart) return
+        event.preventDefault()
+        event.stopPropagation()
+        const duration = pan.startRange.to - pan.startRange.from
+        const logicalDuration = pan.startLogicalRange.to - pan.startLogicalRange.from
+        const shift = -deltaX / Math.max(1, chart.timeScale().width()) * duration
+        const requested = { from: pan.startRange.from + shift, to: pan.startRange.to + shift }
+        const mapping = mapVisibleRangeToHistory(candlesRef.current, timeframeRef.current, requested)
+        const range = mapping.range ?? requested
+        const logicalShift = -deltaX / Math.max(1, chart.timeScale().width()) * logicalDuration
+        const logicalRange = { from: pan.startLogicalRange.from + logicalShift, to: pan.startLogicalRange.to + logicalShift }
+        visibleRangeRef.current = range
+        setVisibleRange(range)
+        setHistoryLimited(mapping.limitedBefore || mapping.limitedAfter)
+        rangeChangeRef.current(range)
+        synchronizedRangeRef.current = range
+        applyingSynchronizedRangeRef.current = true
+        chart.timeScale().setVisibleLogicalRange(logicalRange)
+        applyingSynchronizedRangeRef.current = false
+        if (!coordinator.isApplyingSynchronizedUpdate(id)) coordinator.publishRange(id, range)
+        const anchor = anchorFromPointer(event)
+        const series = seriesRef.current
+        if (anchor && series) chart.setCrosshairPosition(anchor.price, toChartTime(anchor.time, calendarRef.current), series)
+        return
+      }
+    }
     if (drawingTool !== 'select' && pendingDrawingAnchors.length > 0) {
       event.preventDefault()
       event.stopPropagation()
@@ -574,6 +621,7 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
       event.preventDefault()
       event.stopPropagation()
     }
+    if (panPointerRef.current?.pointerId === event.pointerId) panPointerRef.current = null
   }
 
   function updateDrawing(drawingId: string, patch: Partial<Pick<ChartDrawing, 'anchors' | 'style' | 'visible' | 'locked' | 'text' | 'levels'>>): boolean {
@@ -665,10 +713,10 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
         tabIndex={0}
         aria-label={`${displaySymbol} ${timeframe} ${priceDisplay} chart`}
         data-drawing-count={drawings.length}
-        onPointerDownCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerDown : undefined}
-        onPointerMoveCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerMove : undefined}
-        onPointerUpCapture={drawingTool !== 'select' || drawings.length > 0 ? onDrawingPointerUp : undefined}
-        onPointerCancelCapture={drawingTool !== 'select' || drawings.length > 0 ? () => { drawingDragRef.current = null } : undefined}
+        onPointerDownCapture={onDrawingPointerDown}
+        onPointerMoveCapture={onDrawingPointerMove}
+        onPointerUpCapture={onDrawingPointerUp}
+        onPointerCancelCapture={(event) => { drawingDragRef.current = null; if (panPointerRef.current?.pointerId === event.pointerId) panPointerRef.current = null }}
       />
       </div>
       {indicators.filter((indicator) => indicator.visible).map((indicator) => {
@@ -721,7 +769,6 @@ export function ChartPanel({ id, index, marketId, drawingWorkspace, drawingTool,
           if (addingIndicator) onIndicatorsChange([...indicators, indicator])
           else updateIndicator(indicator.id, indicator)
         }} />}
-      {historyLimited && <p className="history-limit">Showing available {symbol ?? 'sample'} history</p>}
     </section>
   )
 }

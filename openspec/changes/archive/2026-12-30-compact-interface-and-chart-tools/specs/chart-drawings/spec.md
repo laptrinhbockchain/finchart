@@ -49,12 +49,6 @@ Users MUST be able to select a drawing, drag its anchors, change its color, lock
 
 ## ADDED Requirements
 
-## REMOVED Requirements
-
-### Requirement: Share drawings by market with isolated chart-local mode
-**Reason**: Drawing sharing across charts is removed so drawing creation and edits remain scoped to the chart where the user made them.
-**Migration**: Existing shared drawing collections are restored into chart-1 and persisted as a chart-local collection. Other charts no longer display that collection.
-
 ### Requirement: Keep drawings local to one chart
 The workspace MUST NOT share drawings across charts. Drawing creation, selection, editing, and deletion MUST affect only the chart where the drawing was created.
 
@@ -74,6 +68,12 @@ The user MUST be able to delete the selected drawing with Delete while its ownin
 #### Scenario: Delete from the focused chart
 - **WHEN** a drawing is selected and its chart receives the Delete key outside an input or dialog
 - **THEN** the selected drawing is removed from that chart
+
+## REMOVED Requirements
+
+### Requirement: Share drawings by market with isolated chart-local mode
+**Reason**: Drawing sharing across charts is removed so drawing creation and edits remain scoped to the chart where the user made them.
+**Migration**: Existing shared drawing collections are restored into chart-1 and persisted as a chart-local collection. Other charts no longer display that collection.
 
 #### Scenario: Ignore Delete in an input or dialog
 - **WHEN** the Delete key is pressed while an input or dialog has focus

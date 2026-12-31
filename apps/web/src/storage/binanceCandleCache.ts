@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import { marketKey, type Candle, type MarketId, type Timeframe } from '@finchart/domain'
+import { addBucket, marketKey, type Candle, type MarketId, type Timeframe } from '@finchart/domain'
 
 type CachedCandle = Candle & { series: string }
 
@@ -60,4 +60,20 @@ export async function loadBinanceHistory(
     if (cached.length) return { candles: cached, stale: true }
     throw error
   }
+}
+
+export async function loadEarlierBinanceHistory(
+  market: MarketId,
+  timeframe: Timeframe,
+  firstCandleTime: number,
+  fetchHistory: (limit: number, from?: number) => Promise<Candle[]>,
+  signal: AbortSignal,
+  cache: BinanceCandleCache = binanceCandleCache,
+): Promise<Candle[]> {
+  const from = addBucket(timeframe, firstCandleTime, -500)
+  const candles = await fetchHistory(500, from)
+  signal.throwIfAborted()
+  const older = candles.filter((candle) => candle.time < firstCandleTime)
+  await cache.putClosed(market, timeframe, older).catch(() => {})
+  return older
 }

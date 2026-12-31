@@ -67,7 +67,7 @@ The chart workspace MUST support trend lines, horizontal lines, vertical lines, 
 - **THEN** each drawing remains aligned to its stored time and price anchors
 
 ### Requirement: Select and edit drawings
-Users MUST be able to select a drawing, drag its anchors, change its color, lock or unlock it, hide or show it, delete it, and edit tool-specific parameters. Anchor edits MUST preserve tool-specific geometry constraints.
+Users MUST be able to select a drawing, drag its anchors, change its color, lock or unlock it, hide or show it, delete it, and edit tool-specific parameters. Anchor edits MUST preserve tool-specific geometry constraints. Completing a drawing MUST return the chart to selection mode. Drawings MUST be stored and rendered only on the chart where they were created. Selecting a drawing MUST show a floating toolbar near that drawing with the applicable editing actions.
 
 #### Scenario: Drag an unlocked anchor
 - **WHEN** the user drags an anchor of a selected unlocked drawing
@@ -81,6 +81,22 @@ Users MUST be able to select a drawing, drag its anchors, change its color, lock
 #### Scenario: Select a shape body
 - **WHEN** the user clicks the visible body or boundary of a drawing
 - **THEN** the drawing becomes selected and the chart does not pan
+- **AND** a floating toolbar for that drawing appears near the drawing
+
+#### Scenario: Pan from empty chart space
+- **WHEN** the user drags an empty area of a chart in selection mode
+- **THEN** the chart pans
+- **AND** no drawing is selected or edited
+
+#### Scenario: Return to selection after placement
+- **WHEN** the user completes placement of a drawing
+- **THEN** the drawing is added to the chart
+- **AND** the chart returns to selection mode
+
+#### Scenario: Keep drawing edits on the owning chart
+- **WHEN** the user selects, edits, locks, hides, configures, or deletes a drawing
+- **THEN** only that drawing on its owning chart is affected
+- **AND** drawings on other charts remain unchanged
 
 #### Scenario: Edit text content
 - **WHEN** the user changes the text of an unlocked text annotation
@@ -176,31 +192,6 @@ Measurement tools MUST report finite price and elapsed-time differences with uni
 - **WHEN** the first anchor is later in time and lower in price than the second anchor
 - **THEN** the price difference retains its sign and percentage basis while elapsed time is displayed as a non-negative duration
 
-### Requirement: Share drawings by market with isolated chart-local mode
-The workspace MUST show one shared drawing collection across charts with the same venue, market type, and symbol by default. When sharing is disabled for a market, each chart MUST show and edit only its own local collection. Changing sharing mode MUST preserve both collections without copying, merging, or deleting drawings, and charts for different MarketIds MUST remain isolated.
-
-#### Scenario: Share drawings for the same market
-- **WHEN** a user creates or edits a drawing while sharing is enabled
-- **THEN** every chart for the same venue, market type, and symbol shows the change
-
-#### Scenario: Isolate identical symbols across venues
-- **WHEN** Binance BTC/USDT has a shared drawing and the user opens OKX BTC/USDT
-- **THEN** the OKX charts do not show the Binance drawing
-
-#### Scenario: Keep local collections isolated
-- **WHEN** sharing is disabled and a user edits a drawing on one chart
-- **THEN** other charts do not show or receive that local change
-- **AND** the shared collection remains unchanged
-
-#### Scenario: Toggle sharing without duplicating drawings
-- **WHEN** the user switches sharing off and on repeatedly
-- **THEN** the workspace alternates between the existing local and shared collections
-- **AND** neither collection is merged, copied, or deleted
-
-#### Scenario: Preserve drawings through timeframe changes
-- **WHEN** a chart changes timeframe while displaying shared or local drawings
-- **THEN** its drawings remain anchored to their stored market timestamps and prices
-
 ### Requirement: Icon-based drawing controls
 The workspace MUST expose one shared vertical drawing toolbar on the left side for all charts instead of repeating the complete toolbar in each chart. The toolbar MUST use icons and group related tools under clear categories, including Selection, Trendline, Shapes, Fibonacci, Position, and Measurements. Each tool MUST have an accessible name and tooltip, and the active tool MUST be visually identifiable.
 
@@ -212,3 +203,27 @@ The workspace MUST expose one shared vertical drawing toolbar on the left side f
 #### Scenario: Use a tool with the keyboard
 - **WHEN** the user navigates the shared vertical toolbar using the keyboard
 - **THEN** each group and tool can be reached and activated without a pointer
+
+### Requirement: Keep drawings local to one chart
+The workspace MUST NOT share drawings across charts. Drawing creation, selection, editing, and deletion MUST affect only the chart where the drawing was created.
+
+#### Scenario: Create a drawing on one chart
+- **WHEN** the user creates a drawing on a chart
+- **THEN** the drawing appears only on that chart
+- **AND** the same market on other charts has no copy of the drawing
+
+#### Scenario: Restore a legacy shared drawing collection
+- **WHEN** the workspace loads a saved shared drawing collection from an earlier version
+- **THEN** the collection is restored to the first chart in the saved workspace
+- **AND** the drawing is saved as chart-local data thereafter
+
+### Requirement: Delete a selected drawing from the keyboard
+The user MUST be able to delete the selected drawing with Delete while its owning chart receives keyboard interaction. Delete MUST NOT remove a drawing while focus is in an input or dialog.
+
+#### Scenario: Delete from the focused chart
+- **WHEN** a drawing is selected and its chart receives the Delete key outside an input or dialog
+- **THEN** the selected drawing is removed from that chart
+
+#### Scenario: Ignore Delete in an input or dialog
+- **WHEN** the Delete key is pressed while an input or dialog has focus
+- **THEN** the selected drawing remains unchanged
